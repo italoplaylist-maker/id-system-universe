@@ -49,6 +49,12 @@ describe("WhatsApp: conexão por QR Code (só URL + senha)", () => {
     assert.equal(evo.calls.filter((c) => c === "POST /instance/create").length, 1);
   });
 
+  it("serializa cliques simultâneos para não criar duas instâncias", async () => {
+    const [a, b] = await Promise.all([startWhatsAppConnection(), startWhatsAppConnection()]);
+    assert.equal(a.instance, b.instance);
+    assert.equal(evo.calls.filter((c) => c === "POST /instance/create").length, 1);
+  });
+
   it("preserva o conteúdo textual do QR para renderização local", async () => {
     const v = await startWhatsAppConnection();
     evo.qrResponse.value = "text";

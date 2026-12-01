@@ -3,6 +3,7 @@ import { ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { recordAuditEvent } from "@/server/audit/audit-log";
 import { getConfigs, setConfig } from "@/server/integrations/config";
+import { prisma } from "@/server/db/client";
 
 /**
  * Conexão do WhatsApp por QR Code: o usuário só cadastra a URL e a senha (chave global) da Evolution API.
@@ -114,12 +115,25 @@ async function fetchQr(cfg: Cfg, name: string): Promise<{ view: Pick<WhatsAppCon
   return { view: qrFrom(r.data), missing: r.status === 404, expired: r.status === 410 };
 }
 
-async function createInstance(cfg: Cfg): Promise<{ name: string; view: Pick<WhatsAppConnectView, "qr" | "qrText" | "pairingCode"> }> {
-  const name = `universe-${randomBytes(4).toString("hex")}`;
+async function reservePendingInstance(name: string): Promise<boolean> {
+  try {
+    // `create`, em vez de upsert, torna a reserva atômica entre requests/processos.
+    await prisma.integrationConfig.create({ data: { key: "whatsapp.pendingInstance", value: name, secret: false } });
+    return true;
+  } catch (error) {
+    if (typeof error === "object" && error && "code" in error && error.code === "P2002") return false;
+    throw error;
+  }
+}
+
+async function clearPendingReservation(name: string): Promise<void> {
+  await prisma.integrationConfig.deleteMany({ where: { key: "whatsapp.pendingInstance", value: name } });
+}
+
+async function createInstance(cfg: Cfg, name: string): Promise<{ name: string; view: Pick<WhatsAppConnectView, "qr" | "qrText" | "pairingCode"> }> {
   const r = await evo<unknown>(cfg, "POST", "instance/create", { instanceName: name, qrcode: true, integration: "WHATSAPP-BAILEYS" });
   if (r.status === 401 || r.status === 403) throw new ValidationError("A Evolution API recusou a senha (chave). Use a senha GLOBAL (AUTHENTICATION_API_KEY), não a de uma instância.");
   if (r.status >= 400) throw new ValidationError(`A Evolution API não criou a instância (HTTP ${r.status}).`);
-  await setConfig("whatsapp.pendingInstance", name);
   let view = qrFrom(r.data);
   if (!view.qr && !view.qrText && !view.pairingCode) view = (await fetchQr(cfg, name)).view; // algumas versões só devolvem o QR em /instance/connect
   return { name, view };
@@ -143,8 +157,18 @@ export async function startWhatsAppConnection(): Promise<WhatsAppConnectView> {
     if (!q.missing) return { state: q.expired ? "qr_expired" : q.view.qr || q.view.qrText || q.view.pairingCode ? "awaiting_scan" : "generating_qr", instance: cfg.pending, ...q.view };
     await setConfig("whatsapp.pendingInstance", "");
   }
-  const created = await createInstance(cfg);
-  return { state: created.view.qr || created.view.qrText || created.view.pairingCode ? "awaiting_scan" : "generating_qr", instance: created.name, ...created.view };
+  const name = `universe-${randomBytes(4).toString("hex")}`;
+  if (!(await reservePendingInstance(name))) {
+    // Outra requisição venceu a reserva; recarrega a configuração e reutiliza a mesma instância.
+    return startWhatsAppConnection();
+  }
+  try {
+    const created = await createInstance(cfg, name);
+    return { state: created.view.qr || created.view.qrText || created.view.pairingCode ? "awaiting_scan" : "generating_qr", instance: created.name, ...created.view };
+  } catch (error) {
+    await clearPendingReservation(name);
+    throw error;
+  }
 }
 
 /**
