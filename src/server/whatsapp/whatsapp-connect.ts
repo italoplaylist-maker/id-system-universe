@@ -12,12 +12,14 @@ import { getConfigs, setConfig } from "@/server/integrations/config";
 
 const TIMEOUT_MS = 20_000;
 
-export type ConnectState = "none" | "qr" | "connecting" | "open" | "error";
+export type ConnectState = "disconnected" | "creating" | "generating_qr" | "awaiting_scan" | "connecting" | "connected" | "qr_expired" | "communication_error" | "invalid_credentials";
 
 export interface WhatsAppConnectView {
   state: ConnectState;
   /** Imagem do QR (data URL), quando há um para ler. */
   qr?: string;
+  /** Conteúdo textual do QR. A tela o converte localmente em imagem quando a versão da Evolution não devolve base64. */
+  qrText?: string;
   /** Código de pareamento (alternativa ao QR: digitar no celular). */
   pairingCode?: string;
   instance?: string;
@@ -50,6 +52,7 @@ async function evo<T>(cfg: Cfg, method: string, path: string, body?: unknown): P
       cache: "no-store",
     });
     const data = (await res.json().catch(() => null)) as T | null;
+    logger.info("evolution_response", { method, path, status: res.status, responseType: Array.isArray(data) ? "array" : typeof data, fields: data && typeof data === "object" && !Array.isArray(data) ? Object.keys(data as object).slice(0, 20) : [] });
     return { status: res.status, data };
   } catch (error) {
     logger.warn("whatsapp_connect_unreachable", { message: error instanceof Error ? error.message : String(error) });
@@ -57,25 +60,44 @@ async function evo<T>(cfg: Cfg, method: string, path: string, body?: unknown): P
   }
 }
 
-interface QrBody {
-  base64?: string;
-  code?: string;
-  pairingCode?: string | null;
-  qrcode?: { base64?: string; code?: string; pairingCode?: string | null };
+type JsonRecord = Record<string, unknown>;
+
+function record(value: unknown): JsonRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
 }
 
-const toDataUrl = (b64?: string) => (b64 ? (b64.startsWith("data:") ? b64 : `data:image/png;base64,${b64}`) : undefined);
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
 
-function qrFrom(body: QrBody | null): Pick<WhatsAppConnectView, "qr" | "pairingCode"> {
-  const q = body?.qrcode ?? body;
-  return { qr: toDataUrl(q?.base64), pairingCode: q?.pairingCode ?? undefined };
+function toDataUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  if (value.startsWith("data:image/")) return value;
+  // PNG/JPEG/WebP em base64; não trate o texto de pareamento como se fosse imagem.
+  if (/^(iVBOR|\/9j\/|UklGR)/.test(value.replace(/\s/g, ""))) return `data:image/png;base64,${value}`;
+  return undefined;
+}
+
+/** Variações conhecidas entre Evolution v1/v2: qrcode, qrCode e campos no nível raiz. */
+function qrFrom(body: unknown): Pick<WhatsAppConnectView, "qr" | "qrText" | "pairingCode"> {
+  const root = record(body);
+  const nested = root ? [root, record(root.qrcode), record(root.qrCode), record(root.instance)] : [];
+  for (const q of nested) {
+    if (!q) continue;
+    const rawImage = text(q.base64) ?? text(q.image) ?? text(q.qrBase64);
+    const qr = toDataUrl(rawImage);
+    const rawCode = text(q.code) ?? text(q.qr) ?? text(q.qrcode);
+    const pairingCode = text(q.pairingCode) ?? text(q.pairing_code);
+    if (qr || rawCode || pairingCode) return { qr, qrText: qr ? undefined : rawCode, pairingCode };
+  }
+  return {};
 }
 
 async function stateOf(cfg: Cfg, name: string): Promise<{ state: string; missing: boolean }> {
-  const r = await evo<{ instance?: { state?: string }; state?: string }>(cfg, "GET", `instance/connectionState/${encodeURIComponent(name)}`);
+  const r = await evo<{ instance?: { state?: string }; state?: string; connectionState?: string }>(cfg, "GET", `instance/connectionState/${encodeURIComponent(name)}`);
   if (r.status === 404) return { state: "close", missing: true };
   if (r.status === 401 || r.status === 403) throw new ValidationError("A Evolution API recusou a senha (chave). Confira a senha global (AUTHENTICATION_API_KEY).");
-  return { state: r.data?.instance?.state ?? r.data?.state ?? "unknown", missing: false };
+  return { state: r.data?.instance?.state ?? r.data?.state ?? r.data?.connectionState ?? "unknown", missing: false };
 }
 
 async function numberOf(cfg: Cfg, name: string): Promise<string | null> {
@@ -85,19 +107,21 @@ async function numberOf(cfg: Cfg, name: string): Promise<string | null> {
   return raw ? raw.split("@")[0].replace(/\D/g, "") || null : null;
 }
 
-async function fetchQr(cfg: Cfg, name: string): Promise<{ view: Pick<WhatsAppConnectView, "qr" | "pairingCode">; missing: boolean }> {
-  const r = await evo<QrBody>(cfg, "GET", `instance/connect/${encodeURIComponent(name)}`);
-  return { view: qrFrom(r.data), missing: r.status === 404 };
+async function fetchQr(cfg: Cfg, name: string): Promise<{ view: Pick<WhatsAppConnectView, "qr" | "qrText" | "pairingCode">; missing: boolean; expired: boolean }> {
+  const r = await evo<unknown>(cfg, "GET", `instance/connect/${encodeURIComponent(name)}`);
+  if (r.status === 401 || r.status === 403) throw new ValidationError("A Evolution API recusou a senha (chave). Confira a senha global (AUTHENTICATION_API_KEY).");
+  if (r.status >= 500) throw new ValidationError("A Evolution API falhou ao gerar o QR Code. Tente novamente.");
+  return { view: qrFrom(r.data), missing: r.status === 404, expired: r.status === 410 };
 }
 
-async function createInstance(cfg: Cfg): Promise<{ name: string; view: Pick<WhatsAppConnectView, "qr" | "pairingCode"> }> {
+async function createInstance(cfg: Cfg): Promise<{ name: string; view: Pick<WhatsAppConnectView, "qr" | "qrText" | "pairingCode"> }> {
   const name = `universe-${randomBytes(4).toString("hex")}`;
-  const r = await evo<QrBody & { message?: unknown }>(cfg, "POST", "instance/create", { instanceName: name, qrcode: true, integration: "WHATSAPP-BAILEYS" });
+  const r = await evo<unknown>(cfg, "POST", "instance/create", { instanceName: name, qrcode: true, integration: "WHATSAPP-BAILEYS" });
   if (r.status === 401 || r.status === 403) throw new ValidationError("A Evolution API recusou a senha (chave). Use a senha GLOBAL (AUTHENTICATION_API_KEY), não a de uma instância.");
   if (r.status >= 400) throw new ValidationError(`A Evolution API não criou a instância (HTTP ${r.status}).`);
   await setConfig("whatsapp.pendingInstance", name);
   let view = qrFrom(r.data);
-  if (!view.qr) view = (await fetchQr(cfg, name)).view; // algumas versões só devolvem o QR em /instance/connect
+  if (!view.qr && !view.qrText && !view.pairingCode) view = (await fetchQr(cfg, name)).view; // algumas versões só devolvem o QR em /instance/connect
   return { name, view };
 }
 
@@ -107,20 +131,20 @@ export async function startWhatsAppConnection(): Promise<WhatsAppConnectView> {
   // Já há instância ativa: se está conectada, nada a fazer; se caiu, pede um QR novo para ELA.
   if (cfg.instance) {
     const s = await stateOf(cfg, cfg.instance);
-    if (s.state === "open") return { state: "open", instance: cfg.instance, number: await numberOf(cfg, cfg.instance) };
+    if (s.state === "open") return { state: "connected", instance: cfg.instance, number: await numberOf(cfg, cfg.instance) };
     if (!s.missing) {
       const q = await fetchQr(cfg, cfg.instance);
-      return { state: q.view.qr || q.view.pairingCode ? "qr" : "connecting", instance: cfg.instance, ...q.view };
+      return { state: q.expired ? "qr_expired" : q.view.qr || q.view.qrText || q.view.pairingCode ? "awaiting_scan" : "generating_qr", instance: cfg.instance, ...q.view };
     }
   }
   // Instância pendente de uma tentativa anterior: reaproveita se ainda existe.
   if (cfg.pending) {
     const q = await fetchQr(cfg, cfg.pending);
-    if (!q.missing) return { state: q.view.qr || q.view.pairingCode ? "qr" : "connecting", instance: cfg.pending, ...q.view };
+    if (!q.missing) return { state: q.expired ? "qr_expired" : q.view.qr || q.view.qrText || q.view.pairingCode ? "awaiting_scan" : "generating_qr", instance: cfg.pending, ...q.view };
     await setConfig("whatsapp.pendingInstance", "");
   }
   const created = await createInstance(cfg);
-  return { state: created.view.qr || created.view.pairingCode ? "qr" : "connecting", instance: created.name, ...created.view };
+  return { state: created.view.qr || created.view.qrText || created.view.pairingCode ? "awaiting_scan" : "generating_qr", instance: created.name, ...created.view };
 }
 
 /**
@@ -130,11 +154,11 @@ export async function startWhatsAppConnection(): Promise<WhatsAppConnectView> {
 export async function pollWhatsAppConnection(opts: { refreshQr?: boolean; actor?: { userId: string; ip?: string; userAgent?: string } } = {}): Promise<WhatsAppConnectView> {
   const cfg = await loadCfg();
   const name = cfg.pending ?? cfg.instance;
-  if (!name) return { state: "none" };
+  if (!name) return { state: "disconnected" };
   const s = await stateOf(cfg, name);
   if (s.missing) {
     if (cfg.pending) await setConfig("whatsapp.pendingInstance", "");
-    return { state: "none", detail: "A instância não existe mais na Evolution API. Conecte de novo." };
+    return { state: "disconnected", detail: "A instância não existe mais na Evolution API. Conecte de novo." };
   }
   if (s.state === "open") {
     if (cfg.pending) {
@@ -147,13 +171,13 @@ export async function pollWhatsAppConnection(opts: { refreshQr?: boolean; actor?
       }
       await recordAuditEvent({ userId: opts.actor?.userId, action: "WHATSAPP_CONFIG_UPDATED", status: "SUCCESS", entityType: "WhatsApp", metadata: { connected: true, instance: cfg.pending }, ipAddress: opts.actor?.ip, userAgent: opts.actor?.userAgent });
     }
-    return { state: "open", instance: cfg.pending ?? cfg.instance ?? name, number: await numberOf(cfg, name) };
+    return { state: "connected", instance: cfg.pending ?? cfg.instance ?? name, number: await numberOf(cfg, name) };
   }
-  const view: WhatsAppConnectView = { state: s.state === "connecting" ? "connecting" : "qr", instance: name };
+  const view: WhatsAppConnectView = { state: s.state === "connecting" ? "connecting" : "generating_qr", instance: name };
   if (opts.refreshQr) {
     const q = await fetchQr(cfg, name);
     Object.assign(view, q.view);
-    view.state = q.view.qr || q.view.pairingCode ? "qr" : "connecting";
+    view.state = q.expired ? "qr_expired" : q.view.qr || q.view.qrText || q.view.pairingCode ? "awaiting_scan" : "generating_qr";
   }
   return view;
 }

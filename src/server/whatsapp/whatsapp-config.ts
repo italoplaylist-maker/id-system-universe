@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { ValidationError } from "@/lib/errors";
 import { recordAuditEvent } from "@/server/audit/audit-log";
-import { setConfig } from "@/server/integrations/config";
+import { getConfigs, setConfig } from "@/server/integrations/config";
 import { validateProviderBaseUrl } from "@/server/security/ssrf";
 import { getWhatsAppConfigSummary, getWhatsAppProvider, type WhatsAppConfigSummary, type WhatsAppStatus } from "@/server/whatsapp/whatsapp-provider";
 import { parseHHmm } from "@/lib/civil-date";
 import { getBillingSettings } from "@/server/billing/settings";
+import { logger } from "@/lib/logger";
 
 const schema = z.object({
   provider: z.enum(["EVOLUTION"]).optional(),
@@ -73,9 +74,21 @@ export async function updateWhatsAppSettings(input: unknown, actor: { userId: st
 }
 
 export async function checkWhatsAppConnection(): Promise<WhatsAppStatus> {
+  const cfg = await getConfigs(["whatsapp.baseUrl", "whatsapp.apiKey", "whatsapp.instance"]);
+  if (!cfg["whatsapp.baseUrl"] || !cfg["whatsapp.apiKey"]) return { connected: false, detail: "URL ou chave da API não configurada." };
+  const started = Date.now();
   try {
+    const url = new URL("instance/fetchInstances", `${cfg["whatsapp.baseUrl"].replace(/\/+$/, "")}/`);
+    const response = await fetch(url, { headers: { apikey: cfg["whatsapp.apiKey"] }, signal: AbortSignal.timeout(20_000), cache: "no-store" });
+    const elapsed = Date.now() - started;
+    const version = response.headers.get("x-evolution-api-version") ?? response.headers.get("x-powered-by") ?? undefined;
+    logger.info("evolution_connection_test", { status: response.status, elapsed, version });
+    if (response.status === 401 || response.status === 403) return { connected: false, detail: "Credenciais inválidas." };
+    if (!response.ok) return { connected: false, detail: `Evolution API respondeu HTTP ${response.status} (${elapsed} ms).` };
+    if (!cfg["whatsapp.instance"]) return { connected: false, detail: `Evolution API autenticada (${elapsed} ms) — nenhuma instância conectada.` };
     return await (await getWhatsAppProvider()).getStatus();
-  } catch {
-    return { connected: false, detail: "Não configurado" };
+  } catch (error) {
+    logger.warn("evolution_connection_test_failed", { message: error instanceof Error ? error.message : String(error) });
+    return { connected: false, detail: "Evolution API indisponível ou sem resposta dentro de 20 s." };
   }
 }

@@ -61,6 +61,7 @@ export interface MockEvolution extends MockServer {
   /** nome → estado ("connecting" | "open"); o teste muda o estado para simular a leitura do QR. */
   instances: Map<string, string>;
   calls: string[];
+  qrResponse: { value: "image" | "text" };
 }
 
 export async function startMockEvolution(): Promise<MockEvolution> {
@@ -68,6 +69,7 @@ export async function startMockEvolution(): Promise<MockEvolution> {
   const instances = new Map<string, string>();
   const calls: string[] = [];
   const mode = { value: "ok" as "ok" | "500" | "400" };
+  const qrResponse = { value: "image" as "image" | "text" };
   const server = await startServer(async (req, res) => {
     const body = await readBody(req);
     if (req.url?.startsWith("/message/sendText/") && req.method === "POST") {
@@ -91,7 +93,7 @@ export async function startMockEvolution(): Promise<MockEvolution> {
     if (path.startsWith("/instance/connect/")) {
       const name = decodeURIComponent(path.slice("/instance/connect/".length));
       if (!instances.has(name)) { res.statusCode = 404; res.end("{}"); return; }
-      res.end(JSON.stringify({ base64: "data:image/png;base64,QR2", pairingCode: "ABCD1234" }));
+      res.end(JSON.stringify(qrResponse.value === "text" ? { code: "2@text-qr", pairingCode: "ABCD1234" } : { base64: "data:image/png;base64,QR2", pairingCode: "ABCD1234" }));
       return;
     }
     if (path.startsWith("/instance/connectionState/")) {
@@ -113,7 +115,7 @@ export async function startMockEvolution(): Promise<MockEvolution> {
     res.statusCode = 404;
     res.end();
   });
-  return Object.assign(server, { sent, mode, instances, calls });
+  return Object.assign(server, { sent, mode, instances, calls, qrResponse });
 }
 
 export interface MockCoolify extends MockServer {

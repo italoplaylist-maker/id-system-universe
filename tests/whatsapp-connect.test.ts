@@ -32,13 +32,13 @@ describe("WhatsApp: conexão por QR Code (só URL + senha)", () => {
 
   it("cria a instância na hora e devolve o QR; sem leitura, não vira a oficial", async () => {
     const v = await startWhatsAppConnection();
-    assert.equal(v.state, "qr");
+    assert.equal(v.state, "awaiting_scan");
     assert.match(v.qr ?? "", /^data:image\/png;base64,/);
     assert.match(v.instance ?? "", /^universe-[0-9a-f]{8}$/);
     assert.equal(await getConfig("whatsapp.instance"), undefined);
     assert.equal((await getWhatsAppConfigSummary()).configured, false);
     const p = await pollWhatsAppConnection({ refreshQr: true, actor });
-    assert.equal(p.state, "qr");
+    assert.equal(p.state, "awaiting_scan");
     assert.match(p.qr ?? "", /QR2/);
   });
 
@@ -49,16 +49,26 @@ describe("WhatsApp: conexão por QR Code (só URL + senha)", () => {
     assert.equal(evo.calls.filter((c) => c === "POST /instance/create").length, 1);
   });
 
+  it("preserva o conteúdo textual do QR para renderização local", async () => {
+    const v = await startWhatsAppConnection();
+    evo.qrResponse.value = "text";
+    const p = await pollWhatsAppConnection({ refreshQr: true, actor });
+    assert.equal(p.state, "awaiting_scan");
+    assert.equal(p.qrText, "2@text-qr");
+    assert.equal(p.qr, undefined);
+    assert.equal(v.instance, p.instance);
+  });
+
   it("ao ler o QR (state open) salva a instância e o envio passa a funcionar", async () => {
     const v = await startWhatsAppConnection();
     evo.instances.set(v.instance!, "open");
     const p = await pollWhatsAppConnection({ actor });
-    assert.equal(p.state, "open");
+    assert.equal(p.state, "connected");
     assert.equal(p.number, "5511999990000");
     assert.equal(await getConfig("whatsapp.instance"), v.instance);
     assert.equal(await getConfig("whatsapp.pendingInstance"), undefined);
     assert.equal((await getWhatsAppConfigSummary()).configured, true);
-    assert.equal((await startWhatsAppConnection()).state, "open");
+    assert.equal((await startWhatsAppConnection()).state, "connected");
   });
 
   it("senha global recusada vira erro claro", async () => {
@@ -67,7 +77,7 @@ describe("WhatsApp: conexão por QR Code (só URL + senha)", () => {
     evo.instances.delete(v.instance!);
     evo.instances.set("outra", "connecting");
     const p = await pollWhatsAppConnection({ actor });
-    assert.equal(p.state, "none");
+    assert.equal(p.state, "disconnected");
     assert.equal(await getConfig("whatsapp.pendingInstance"), undefined);
   });
 

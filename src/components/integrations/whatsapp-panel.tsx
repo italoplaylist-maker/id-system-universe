@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { toast } from "sonner";
 import { MessageCircle } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -31,8 +32,19 @@ export function WhatsAppPanel() {
   const [attempt, setAttempt] = useState(0);
   const live = useWhatsAppConnection(connecting && !done, true, attempt);
   const view = live.data ?? first;
-  const waiting = connecting && !done && view?.state !== "open";
-  const connected = config?.configured || view?.state === "open";
+  const [textQr, setTextQr] = useState<string>();
+  const waiting = connecting && !done && view?.state !== "connected";
+  const connected = config?.configured || view?.state === "connected";
+
+  useEffect(() => {
+    let active = true;
+    setTextQr(undefined);
+    if (!view?.qrText) return;
+    QRCode.toDataURL(view.qrText, { width: 448, margin: 1, errorCorrectionLevel: "M" })
+      .then((url) => { if (active) setTextQr(url); })
+      .catch(() => { if (active) toast.error("A Evolution devolveu um QR Code inválido."); });
+    return () => { active = false; };
+  }, [view?.qrText]);
 
   async function connect() {
     try {
@@ -40,9 +52,9 @@ export function WhatsAppPanel() {
       const { connection } = await start.mutateAsync();
       setFirst(connection);
       setAttempt((n) => n + 1);
-      setDone(connection.state === "open");
-      setConnecting(connection.state !== "open");
-      if (connection.state === "open") toast.success("WhatsApp já conectado.");
+      setDone(connection.state === "connected");
+      setConnecting(connection.state !== "connected");
+      if (connection.state === "connected") toast.success("WhatsApp já conectado.");
     } catch (error) {
       toast.error(errorText(error, "Não foi possível iniciar a conexão."));
     }
@@ -60,7 +72,7 @@ export function WhatsAppPanel() {
     }
   }
 
-  const justOpened = connecting && view?.state === "open";
+  const justOpened = connecting && view?.state === "connected";
   useEffect(() => {
     if (justOpened) toast.success("WhatsApp conectado.");
   }, [justOpened]);
@@ -98,7 +110,7 @@ export function WhatsAppPanel() {
           <MessageCircle className="h-4 w-4" />
           <h3 className="text-sm font-semibold">WhatsApp — Evolution API</h3>
         </div>
-        <Button variant="secondary" size="sm" onClick={runTest} disabled={!config?.configured || test.isPending}>
+        <Button variant="secondary" size="sm" onClick={runTest} disabled={!config?.baseUrl || !config?.hasApiKey || test.isPending}>
           Testar conexão
         </Button>
       </CardHeader>
@@ -118,18 +130,19 @@ export function WhatsAppPanel() {
           </p>
           {waiting && view ? (
             <div className="flex flex-col items-center gap-2">
-              {view.qr ? (
+              {view.qr || textQr ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={view.qr} alt="QR Code do WhatsApp" className="h-56 w-56 rounded bg-white p-2" />
+                <img src={view.qr ?? textQr} alt="QR Code do WhatsApp" className="h-56 w-56 rounded bg-white p-2" />
               ) : (
-                <p className="text-xs text-muted">Gerando QR Code…</p>
+                <p className="text-xs text-muted">{view.state === "qr_expired" ? "QR Code expirou." : view.state === "connecting" ? "Conectando…" : "Gerando QR Code…"}</p>
               )}
               {view.pairingCode ? <p className="text-xs">Ou digite o código: <b>{view.pairingCode}</b></p> : null}
               <p className="text-[11px] text-muted">O QR renova sozinho a cada poucos segundos.</p>
+              {view.state === "qr_expired" || view.state === "communication_error" || view.state === "invalid_credentials" ? <p className="text-xs text-destructive">{view.detail ?? "Não foi possível concluir a conexão."}</p> : null}
             </div>
           ) : null}
           <div className="flex gap-2">
-            <Button variant="primary" size="sm" onClick={connect} disabled={start.isPending || waiting}>
+            <Button variant="primary" size="sm" onClick={connect} disabled={start.isPending || (waiting && view?.state !== "qr_expired")}>
               {connected ? "Reconectar com QR Code" : "Conectar com QR Code"}
             </Button>
             {connected || waiting ? (
