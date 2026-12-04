@@ -9,14 +9,14 @@ export async function notifyTaskFinished(taskId: string, status: "COMPLETED" | "
   if (!t) return;
   const name = t.agent.name;
   if (status === "COMPLETED") {
-    await notify({ kind: "agent", level: "success", title: `${name} terminou`, body: clip(t.result, 160) || clip(t.prompt, 120), url: "/", tag: `agent-task:${t.id}`, audience: { permission: "provider:read", requireGlobal: true } });
+    await notify({ kind: "agent", level: "success", title: `${name} terminou`, body: clip(t.result, 160) || clip(t.prompt, 120), url: `/tasks?task=${t.id}`, tag: `agent-task:${t.id}`, audience: { permission: "provider:read", requireGlobal: true } });
   } else {
     await notify({
       kind: "agent",
       level: "error",
       title: status === "FAILED" ? `${name} falhou` : `${name} foi interrompido`,
       body: clip(t.error, 200) || clip(t.prompt, 120),
-      url: "/",
+      url: `/tasks?task=${t.id}`,
       tag: `agent-task:${t.id}`,
       audience: { permission: "provider:read", requireGlobal: true },
     });
@@ -32,7 +32,7 @@ export async function notifyApprovalRequested(taskId: string, tool: string, deta
     level: "warning",
     title: `${t.agent.name} pede sua aprovação`,
     body: `${tool}${detail ? ` · ${clip(detail, 140)}` : ""}`,
-    url: "/",
+    url: `/tasks?task=${t.id}`,
     tag: `agent-approval:${taskId}`,
     audience: { permission: "provider:write", requireGlobal: true },
   });

@@ -17,10 +17,13 @@ const MAP: Partial<Record<UniverseEventType, Mapped>> = {
   PROVIDER_CONNECTION_FAILED: { kind: "server", level: "error", title: () => "Conexão com o Coolify falhou" },
   PROVIDER_CONNECTION_RESTORED: { kind: "server", level: "success", title: () => "Conexão com o Coolify restabelecida" },
   BILLING_OVERDUE: { kind: "billing", level: "warning", title: () => "Cobrança em atraso" },
+  GITHUB_DISCONNECTED: { kind: "server", level: "warning", title: () => "GitHub desconectado" },
+  WHATSAPP_FAILED: { kind: "billing", level: "error", title: () => "Falha no envio pelo WhatsApp" },
   BILLING_DUE_TODAY: { kind: "billing", level: "info", title: () => "Cobrança vence hoje" },
 };
 
-export function universeEventToNotification(e: RecordUniverseEventInput): NotificationInput | null {
+export function universeEventToNotification(e: RecordUniverseEventInput, includeHistoryOnly = false): NotificationInput | null {
+  if (!includeHistoryOnly && (e.type === "GITHUB_DISCONNECTED" || e.type === "WHATSAPP_FAILED")) return null;
   const m = MAP[e.type];
   if (!m) return null;
   const isServer = m.kind === "server";
@@ -29,7 +32,7 @@ export function universeEventToNotification(e: RecordUniverseEventInput): Notifi
     level: m.level,
     title: m.title(e),
     body: e.message,
-    url: m.kind === "billing" ? "/billing" : m.kind === "server" ? "/servers" : "/",
+    url: e.type === "GITHUB_DISCONNECTED" ? "/settings/integrations" : m.kind === "billing" ? "/billing" : m.kind === "server" ? "/monitoring" : e.projectId ? `/projects/${e.projectId}` : "/deployments",
     tag: `${e.type}:${e.applicationId ?? e.providerId ?? e.projectId ?? "x"}`,
     audience: {
       projectId: e.projectId ?? null,

@@ -124,6 +124,7 @@ const submitSchema = z
   .object({
     prompt: z.string().trim().max(20000, "O comando pode ter no máximo 20000 caracteres."),
     idempotencyKey: z.string().min(8, "Chave de envio inválida.").max(100),
+    priority: z.number().int().min(-1).max(1).optional(),
     attachmentIds: z.array(z.string().max(60)).max(10, "No máximo 10 anexos por comando.").optional(),
   })
   .refine((v) => v.prompt.length > 0 || (v.attachmentIds?.length ?? 0) > 0, { message: "Escreva o comando ou anexe um arquivo." });
@@ -132,6 +133,8 @@ export interface TaskView {
   id: string;
   agentId: string;
   agentName: string;
+  projectId: string | null;
+  priority: number;
   prompt: string;
   status: TaskStatus;
   createdAt: string;
@@ -145,13 +148,15 @@ export interface TaskView {
   queuePosition: number | null;
 }
 
-type TaskRow = Prisma.AgentTaskGetPayload<{ include: { agent: { select: { name: true } } } }>;
+type TaskRow = Prisma.AgentTaskGetPayload<{ include: { agent: { select: { name: true; projectId: true } } } }>;
 
 function toTaskView(t: TaskRow, queuePosition: number | null = null): TaskView {
   return {
     id: t.id,
     agentId: t.agentId,
     agentName: t.agent.name,
+    projectId: t.agent.projectId,
+    priority: t.priority,
     prompt: t.prompt,
     status: t.status as TaskStatus,
     createdAt: t.createdAt.toISOString(),
@@ -175,7 +180,7 @@ export async function submitTask(agentId: string, input: unknown, actor: Actor):
   const agent = await prisma.agentProfile.findUnique({ where: { id: agentId } });
   if (!agent || agent.archivedAt) throw new NotFoundError("Agente não encontrado.");
 
-  const existing = await prisma.agentTask.findUnique({ where: { idempotencyKey: parsed.data.idempotencyKey }, include: { agent: { select: { name: true } } } });
+  const existing = await prisma.agentTask.findUnique({ where: { idempotencyKey: parsed.data.idempotencyKey }, include: { agent: { select: { name: true, projectId: true } } } });
   if (existing) return { task: toTaskView(existing), duplicate: true };
 
   consumeRateLimit(`orchestrator-submit:${actor.userId}`, 30, 60_000);
@@ -184,8 +189,8 @@ export async function submitTask(agentId: string, input: unknown, actor: Actor):
   const promptText = parsed.data.prompt || "Veja os anexos.";
   try {
     const created = await prisma.agentTask.create({
-      data: { agentId, prompt: promptText, idempotencyKey: parsed.data.idempotencyKey, createdById: actor.userId },
-      include: { agent: { select: { name: true } } },
+      data: { agentId, prompt: promptText, idempotencyKey: parsed.data.idempotencyKey, priority: parsed.data.priority ?? 0, createdById: actor.userId },
+      include: { agent: { select: { name: true, projectId: true } } },
     });
     await linkToTask(attachmentIds, created.id);
     const names = (await listForTask(created.id)).map((a) => a.name);
@@ -198,7 +203,7 @@ export async function submitTask(agentId: string, input: unknown, actor: Actor):
   } catch (error) {
     // Duplo clique em paralelo: a segunda inserção bate na chave única e devolve a tarefa já criada.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      const again = await prisma.agentTask.findUnique({ where: { idempotencyKey: parsed.data.idempotencyKey }, include: { agent: { select: { name: true } } } });
+      const again = await prisma.agentTask.findUnique({ where: { idempotencyKey: parsed.data.idempotencyKey }, include: { agent: { select: { name: true, projectId: true } } } });
       if (again) return { task: toTaskView(again), duplicate: true };
     }
     throw error;
@@ -210,12 +215,12 @@ export async function submitTask(agentId: string, input: unknown, actor: Actor):
  * devolve a mesma tarefa — reinício do servidor ou duas réplicas nunca duplicam uma rotina.
  */
 export async function submitSystemTask(input: { agentId: string; prompt: string; idempotencyKey: string; priority?: number; routineId?: string; parentTaskId?: string }): Promise<{ task: TaskView; duplicate: boolean }> {
-  const existing = await prisma.agentTask.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { agent: { select: { name: true } } } });
+  const existing = await prisma.agentTask.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { agent: { select: { name: true, projectId: true } } } });
   if (existing) return { task: toTaskView(existing), duplicate: true };
   try {
     const created = await prisma.agentTask.create({
       data: { agentId: input.agentId, prompt: input.prompt, idempotencyKey: input.idempotencyKey, createdById: null, priority: input.priority ?? 0, routineId: input.routineId ?? null, parentTaskId: input.parentTaskId ?? null },
-      include: { agent: { select: { name: true } } },
+      include: { agent: { select: { name: true, projectId: true } } },
     });
     await appendEvent(created.id, "message_sent", `${input.parentTaskId ? "[Delegada" : "[Rotina agendada"}] ${input.prompt}`);
     await recordAuditEvent({ action: "AGENT_TASK_SUBMITTED", status: "SUCCESS", entityType: "AgentTask", entityId: created.id, metadata: { agentId: input.agentId, routineId: input.routineId, parentTaskId: input.parentTaskId, source: input.parentTaskId ? "delegation" : "routine" } });
@@ -224,7 +229,7 @@ export async function submitSystemTask(input: { agentId: string; prompt: string;
     return { task: toTaskView(created), duplicate: false };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      const again = await prisma.agentTask.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { agent: { select: { name: true } } } });
+      const again = await prisma.agentTask.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { agent: { select: { name: true, projectId: true } } } });
       if (again) return { task: toTaskView(again), duplicate: true };
     }
     throw error;
@@ -237,9 +242,9 @@ export async function listTasks(options: { agentId?: string; scope?: "active" | 
     scope === "active" ? { status: { in: ["QUEUED", "STARTING", "RUNNING", "WAITING_APPROVAL"] } } : { status: { in: [...TERMINAL] } };
   const rows = await prisma.agentTask.findMany({
     where: { ...where, ...(agentId ? { agentId } : {}) },
-    orderBy: { createdAt: scope === "active" ? "asc" : "desc" },
+    orderBy: scope === "active" ? [{ priority: "desc" }, { createdAt: "asc" }] : [{ createdAt: "desc" }],
     take: Math.min(limit, 200),
-    include: { agent: { select: { name: true } } },
+    include: { agent: { select: { name: true, projectId: true } } },
   });
   let queued = 0;
   return rows.map((t) => toTaskView(t, t.status === "QUEUED" ? ++queued : null));
@@ -254,7 +259,7 @@ export interface TaskEventView {
 }
 
 export async function getTaskDetail(id: string, afterSeq = 0): Promise<{ task: TaskView; events: TaskEventView[]; approval: { id: string; tool: string; detail: string } | null; attachments: AttachmentView[] }> {
-  const t = await prisma.agentTask.findUnique({ where: { id }, include: { agent: { select: { name: true } } } });
+  const t = await prisma.agentTask.findUnique({ where: { id }, include: { agent: { select: { name: true, projectId: true } } } });
   if (!t) throw new NotFoundError("Tarefa não encontrada.");
   const [events, approval, ahead] = await Promise.all([
     prisma.agentTaskEvent.findMany({ where: { taskId: id, seq: { gt: afterSeq } }, orderBy: { seq: "asc" }, take: 500 }),
@@ -334,7 +339,7 @@ export interface RoomAgentView {
   dailyTokenLimit: number | null;
   monthlyTokenLimit: number | null;
   hasSession: boolean;
-  /** Estado real derivado das tarefas — a animação 3D só representa isto. */
+  /** Estado atual derivado das tarefas. */
   state: AgentState;
   currentTask: { id: string; prompt: string; status: TaskStatus; startedAt: string | null } | null;
   /** Última atividade real (ferramenta/mensagem) da tarefa atual. */

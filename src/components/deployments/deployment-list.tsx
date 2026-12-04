@@ -40,7 +40,7 @@ function formatDuration(startedAt: string | null, finishedAt: string | null): st
 }
 
 /** Log de um deploy: busca no histórico do Universe (ou ao vivo no Coolify enquanto roda), com busca e cópia. */
-function DeploymentLog({ applicationId, deployment }: { applicationId: string; deployment: UniverseDeployment }) {
+export function DeploymentLog({ applicationId, deployment }: { applicationId: string; deployment: UniverseDeployment }) {
   const { data, isLoading, error } = useDeploymentLogs(applicationId, deployment.externalId);
   const [search, setSearch] = useState("");
   const ref = useRef<HTMLDivElement>(null);

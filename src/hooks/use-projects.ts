@@ -26,7 +26,7 @@ export function useProjectDetail(id: string | null) {
 export function useCreateProject() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { name: string; description?: string; icon?: string; accent?: string }) =>
+    mutationFn: (input: { name: string; description?: string; category?: string; icon?: string; accent?: string }) =>
       apiFetch<{ project: UniverseProject }>("/api/projects", { method: "POST", body: JSON.stringify(input) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["projects"] }),
   });
@@ -35,7 +35,7 @@ export function useCreateProject() {
 export function useUpdateProject() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: { id: string; name?: string; description?: string | null; icon?: string | null; accent?: string; enabled?: boolean; archived?: boolean }) =>
+    mutationFn: ({ id, ...input }: { id: string; name?: string; description?: string | null; category?: string | null; icon?: string | null; accent?: string; enabled?: boolean; archived?: boolean }) =>
       apiFetch<{ project: UniverseProject }>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     onSuccess: (_data, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });

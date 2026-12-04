@@ -160,8 +160,8 @@ export function useOrchestratorMutations() {
   return {
     /** A chave de idempotência é gerada pelo chamador UMA vez por comando: reenviar a mesma chave nunca duplica. */
     submit: useMutation({
-      mutationFn: ({ agentId, prompt, idempotencyKey, attachmentIds }: { agentId: string; prompt: string; idempotencyKey: string; attachmentIds?: string[] }) =>
-        apiFetch<{ task: TaskView; duplicate: boolean }>(`/api/orchestrator/agents/${agentId}/tasks`, { method: "POST", body: JSON.stringify({ prompt, idempotencyKey, attachmentIds }) }),
+      mutationFn: ({ agentId, prompt, idempotencyKey, attachmentIds, priority }: { agentId: string; prompt: string; idempotencyKey: string; attachmentIds?: string[]; priority?: number }) =>
+        apiFetch<{ task: TaskView; duplicate: boolean }>(`/api/orchestrator/agents/${agentId}/tasks`, { method: "POST", body: JSON.stringify({ prompt, idempotencyKey, attachmentIds, priority }) }),
       onSettled: refresh,
     }),
     cancel: useMutation({ mutationFn: (taskId: string) => apiFetch<{ status: string }>(`/api/orchestrator/tasks/${taskId}/cancel`, { method: "POST" }), onSettled: refresh }),

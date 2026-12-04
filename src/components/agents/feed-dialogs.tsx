@@ -54,7 +54,7 @@ export function FeedInstructions({ token }: { token: string }) {
         </p>
       </div>
       <CopyBlock label="Setup script" text={`curl -fsSL ${origin}/api/claude/install | bash -s -- ${origin}`} />
-      <p className="text-xs text-muted">Pronto: toda sessão nova, em qualquer repositório, aparece na sala em segundos.</p>
+      <p className="text-xs text-muted">Pronto: toda sessão nova, em qualquer repositório, aparece na central em segundos.</p>
     </div>
   );
 }

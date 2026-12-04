@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Ban, CheckCircle2, Clock, Loader2, PauseCircle, Plus, Send, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ToolsPanel } from "./tools-panel";
@@ -60,9 +62,13 @@ const hms = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "
 const isFinal = (s: TaskView["status"]) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED" || s === "INTERRUPTED";
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-function TaskDetail({ taskId, canWrite, onBack }: { taskId: string; canWrite: boolean; onBack: () => void }) {
-  const { data } = useTaskDetail(taskId);
-  const { cancel, decide } = useOrchestratorMutations();
+export function TaskDetail({ taskId, canWrite, onBack }: { taskId: string; canWrite: boolean; onBack: () => void }) {
+  const { data, error } = useTaskDetail(taskId);
+  const { cancel, decide, submit } = useOrchestratorMutations();
+  const router = useRouter();
+  const [retry, setRetry] = useState(false);
+  const retryKey = useRef<string | null>(null);
+  if (error) return <p role="alert" className="p-4 text-sm text-status-error">{error.message}</p>;
   if (!data) return <p className="p-4 text-xs text-muted">Carregando…</p>;
   const { task, events, approval, attachments } = data;
   return (
@@ -105,6 +111,13 @@ function TaskDetail({ taskId, canWrite, onBack }: { taskId: string; canWrite: bo
             <Ban className="h-3.5 w-3.5" />Cancelar execução
           </Button>
         )}
+        {canWrite && !attachments.length && (task.status === "FAILED" || task.status === "INTERRUPTED") && <Button size="sm" onClick={() => setRetry(true)}>Tentar novamente</Button>}
+        <ConfirmDialog open={retry} onOpenChange={setRetry} title="Enfileirar nova tentativa?" description="O agente receberá novamente o comando desta tarefa." confirmLabel="Enfileirar" onConfirm={async () => {
+          retryKey.current ??= newKey();
+          const { task: nextTask } = await submit.mutateAsync({ agentId: task.agentId, prompt: task.prompt, priority: task.priority, idempotencyKey: retryKey.current });
+          toast.success("Nova tentativa enfileirada.");
+          router.push(`/tasks?task=${nextTask.id}`);
+        }} />
         {task.error && <p className="whitespace-pre-wrap break-words rounded-md border border-status-error/40 bg-status-error/10 p-2 text-status-error">{task.error}</p>}
         {task.result && <p className="whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-2 text-foreground">{task.result}</p>}
         <p className="pt-1 font-semibold uppercase tracking-wide text-muted">Registro</p>
@@ -386,6 +399,7 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
   const unlockIncident = useIncidentMutations();
   const [agentId, setAgentId] = useState<string | null>(initialAgentId);
   const [text, setText] = useState("");
+  const [priority, setPriority] = useState(0);
   const [tab, setTab] = useState<"active" | "history">("active");
   const [openTask, setOpenTask] = useState<string | null>(null);
   const [lastTaskId, setLastTaskId] = useState<string | null>(null);
@@ -424,17 +438,18 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
   const canSend = (text.trim().length > 0 || att.ids.length > 0) && !att.uploading;
 
   const send = () => {
-    if (!selected || !canSend || submit.isPending) return;
+    if (!selected || selected.paused || !canSend || submit.isPending) return;
     // A chave de envio muda se o texto OU os anexos mudarem; repetir o mesmo clique reaproveita a mesma chave (nunca duplica).
-    const sig = `${text}|${att.ids.join(",")}`;
+    const sig = JSON.stringify([selected.id, text, att.ids, priority]);
     if (!keyRef.current || keyRef.current.text !== sig) keyRef.current = { text: sig, key: newKey() };
     if (dictation.listening) dictation.toggle();
     submit.mutate(
-      { agentId: selected.id, prompt: text, idempotencyKey: keyRef.current.key, attachmentIds: att.ids },
+      { agentId: selected.id, prompt: text, idempotencyKey: keyRef.current.key, attachmentIds: att.ids, priority },
       {
         onSuccess: ({ task }) => {
           setLastTaskId(task.id);
           setText("");
+          setPriority(0);
           att.clear();
           keyRef.current = null;
         },
@@ -444,11 +459,6 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
   };
 
   const btn = "rounded-lg px-2.5 py-1.5 text-xs font-medium";
-  // Paleta quente do Claude, aplicada só a esta tela (as variáveis valem para todos os subcomponentes).
-  const theme = {
-    "--background": "#262624", "--surface": "#30302e", "--surface-raised": "#1f1e1d", "--border": "#3d3d3a",
-    "--foreground": "#faf9f5", "--muted": "#a6a39a", "--accent": "#d97757",
-  } as CSSProperties;
   const composer = canWrite && selected && !toolsOpen && !routinesOpen && !errorsOpen && !openTask && (
     <div className="shrink-0 px-4 pb-4 pt-2">
       <div className="mx-auto w-full max-w-3xl">
@@ -502,6 +512,9 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
               <MicButton listening={dictation.listening} supported={dictation.supported} onClick={dictation.toggle} />
               <p className="hidden text-[11px] text-muted sm:block">{dictation.listening ? "Ouvindo… fale o comando" : "Ctrl+Enter envia"}</p>
             </div>
+            <label className="ml-auto flex items-center gap-1 text-xs text-muted"><span className="sr-only">Prioridade da tarefa</span><select value={priority} onChange={(event) => setPriority(Number(event.target.value))} className="rounded-md border border-border bg-surface px-2 py-1">
+              <option value={0}>Normal</option><option value={1}>Alta</option><option value={-1}>Baixa</option>
+            </select></label>
             <button
               onClick={send}
               disabled={!canSend || submit.isPending || selected.paused}
@@ -517,11 +530,11 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
   );
 
   return (
-    <section style={theme} className="absolute inset-0 z-20 flex bg-background text-foreground" aria-label="Central de Agentes">
+    <section className="absolute inset-0 z-20 flex bg-background text-foreground" aria-label="Central de Agentes">
       {/* Barra lateral: agentes, como a lista de conversas do Claude */}
-      <aside className="hidden w-72 shrink-0 flex-col border-r border-border bg-surface-raised md:flex">
+      <aside className="hidden w-52 shrink-0 xl:w-60 flex-col border-r border-border bg-surface-raised md:flex">
         <div className="flex items-center justify-between px-4 py-3.5">
-          <p className="font-serif text-lg font-medium tracking-tight text-foreground">Central de Agentes</p>
+          <p className="text-lg font-medium tracking-tight text-foreground">Central de Agentes</p>
         </div>
         {canWrite && (
           <button onClick={() => { setCreating((v) => !v); setEditing(false); setToolsOpen(false); setOpenTask(null); }} className="mx-3 mb-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-accent hover:bg-surface">
@@ -531,7 +544,7 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
         {canWrite && agents && !agents.some((a) => a.team === "CLT") && (
           <div className="mx-3 mb-2 space-y-1.5 rounded-lg border border-accent/40 bg-accent/10 p-3 text-xs">
             <p className="font-medium text-foreground">A equipe AGENTES CLT ainda não foi criada.</p>
-            <p className="text-muted">Cria os 7 funcionários (ID Manager, Guardian, Doctor, QA, Optimizer, DevOps e Architect) na sala AGENTES CLT.</p>
+            <p className="text-muted">Cria os 7 funcionários (ID Manager, Guardian, Doctor, QA, Optimizer, DevOps e Architect) na equipe CLT.</p>
             <Button
               size="sm"
               variant="primary"
@@ -550,7 +563,7 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
         {canWrite && agents && !agents.some((a) => a.team === "COMERCIAL") && (
           <div className="mx-3 mb-2 space-y-1.5 rounded-lg border p-3 text-xs" style={{ borderColor: "#14b8a666", background: "#14b8a615" }}>
             <p className="font-medium text-foreground">A equipe COMERCIAL & MARKETING ainda não foi criada.</p>
-            <p className="text-muted">Cria os 4 funcionários (Garimpeiro, Analista Comercial, CRM e Vendedor) na segunda ilha da sala. As rotinas nascem desligadas.</p>
+            <p className="text-muted">Cria os 4 funcionários (Garimpeiro, Analista Comercial, CRM e Vendedor) na equipe Comercial. As rotinas nascem desligadas.</p>
             <Button size="sm" variant="primary" disabled={createCommercialTeam.isPending} onClick={() => createCommercialTeam.mutate(undefined, { onSuccess: (r) => toast.success(r.created.length ? `Equipe Comercial criada: ${r.created.length} funcionário(s).` : "A equipe Comercial já existia."), onError: (e) => toast.error(e.message) })}>
               {createCommercialTeam.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Criar equipe COMERCIAL & MARKETING"}
             </Button>
@@ -583,7 +596,7 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
 
       {/* Área principal */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
           <div className="min-w-0">
             <h2 className="truncate text-base font-medium text-foreground">{selected ? selected.name : "Nenhum agente"}</h2>
             {selected && <p className="truncate text-xs text-muted">{selected.specialty ?? "—"} · {selected.cwd}</p>}
@@ -598,7 +611,7 @@ export function CommandCenter({ initialAgentId, onClose, canWrite }: { initialAg
             )}
             {selected && <p className={cn("text-xs font-medium", ROOM_LABEL[selected.state].cls)}>{ROOM_LABEL[selected.state].label}{selected.activity ? ` — ${selected.activity}` : ""}{selected.queued > 0 ? ` · ${selected.queued} na fila` : ""}</p>}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {canWrite && selected && (
               <>
                 <button className={cn(btn, "flex items-center gap-1 text-muted hover:bg-surface hover:text-foreground")} onClick={() => updateAgent.mutate({ id: selected.id, paused: !selected.paused })}>

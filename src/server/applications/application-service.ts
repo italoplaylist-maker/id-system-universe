@@ -156,7 +156,7 @@ export async function listApplications(filter: ListApplicationsFilter = {}): Pro
           }
         : {}),
     },
-    include: { provider: true, project: true },
+    include: { provider: true, project: true, repositoryLink: { select: { autoDeploy: true, repositoryFullName: true } } },
     orderBy: { name: "asc" },
   });
 
@@ -167,7 +167,7 @@ export async function listApplications(filter: ListApplicationsFilter = {}): Pro
   // actually clears it, with no manual refresh.
   const reconciled = await Promise.all(rows.map((row) => (row.pendingDeploymentExternalId ? reconcilePendingDeployment(row) : row)));
 
-  const mapped = reconciled.map((row) => toUniverseApplication(row));
+  const mapped = reconciled.map((row, index) => toUniverseApplication({ ...row, repositoryLink: rows[index].repositoryLink }));
   return filter.status ? mapped.filter((a) => a.status === filter.status) : mapped;
 }
 

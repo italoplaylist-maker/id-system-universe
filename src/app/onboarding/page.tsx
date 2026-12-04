@@ -31,7 +31,7 @@ export default function OnboardingPage() {
 
   async function handleCreateAdmin() {
     if (password.length < MIN_PASSWORD_LENGTH_CLIENT) {
-      toast.error(`Password must be at least ${MIN_PASSWORD_LENGTH_CLIENT} characters.`);
+      toast.error(`A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH_CLIENT} caracteres.`);
       return;
     }
     setBusy(true);
@@ -43,11 +43,11 @@ export default function OnboardingPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? "Could not create the administrator.");
+        throw new Error(body.error ?? "Não foi possível criar o administrador.");
       }
       setStep("provider");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create the administrator.");
+      toast.error(error instanceof Error ? error.message : "Não foi possível criar o administrador.");
     } finally {
       setBusy(false);
     }
@@ -64,9 +64,9 @@ export default function OnboardingPage() {
       });
       const body = await res.json();
       setTestResult(body);
-      if (!body.ok) toast.error(body.error ?? "Connection failed.");
+      if (!body.ok) toast.error(body.error ?? "Falha na conexão.");
     } catch {
-      setTestResult({ ok: false, error: "Connection failed." });
+      setTestResult({ ok: false, error: "Falha na conexão." });
     } finally {
       setBusy(false);
     }
@@ -99,48 +99,48 @@ export default function OnboardingPage() {
       <div className="w-full max-w-md rounded-lg border border-border bg-surface p-8">
         {step === "welcome" && (
           <div className="text-center">
-            <p className="text-xs uppercase tracking-[0.3em] text-muted">Welcome to</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-muted">Bem-vindo ao</p>
             <h1 className="mt-1 mb-6 text-2xl font-semibold">ID System Universe</h1>
             <Button variant="primary" className="w-full" onClick={() => setStep("admin")}>
-              Get Started
+              Começar
             </Button>
           </div>
         )}
 
         {step === "admin" && (
           <div className="space-y-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Create Admin</h2>
-            <Input type="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Input type="password" placeholder={`Password (min. ${MIN_PASSWORD_LENGTH_CLIENT} chars)`} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Criar administrador</h2>
+            <Input type="email" placeholder="voce@empresa.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input type="password" placeholder={`Senha (mín. ${MIN_PASSWORD_LENGTH_CLIENT} caracteres)`} value={password} onChange={(e) => setPassword(e.target.value)} />
             <Button variant="primary" className="w-full" disabled={busy || !email || !password} onClick={handleCreateAdmin}>
-              {busy ? "Creating…" : "Continue"}
+              {busy ? "Criando…" : "Continuar"}
             </Button>
           </div>
         )}
 
         {step === "provider" && (
           <div className="space-y-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Connect your first infrastructure provider</h2>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Conecte a primeira instância Coolify</h2>
             <p className="text-xs text-muted">COOLIFY</p>
-            <Input placeholder="Name (e.g. Coolify Principal)" value={providerName} onChange={(e) => setProviderName(e.target.value)} />
+            <Input placeholder="Nome da instância" value={providerName} onChange={(e) => setProviderName(e.target.value)} />
             <Input placeholder="https://coolify.example.com" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-            <Input placeholder="API Token" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+            <Input placeholder="Token de API" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
 
             <Button variant="secondary" className="w-full" disabled={busy || !baseUrl || !token} onClick={handleTestConnection}>
-              {busy ? "Testing…" : "Test Connection"}
+              {busy ? "Testando…" : "Testar conexão"}
             </Button>
 
             {testResult?.ok && (
-              <p className="text-sm text-status-running">Connection successful. {testResult.applicationCount ?? 0} applications found.</p>
+              <p className="text-sm text-status-running">Conexão estabelecida. {testResult.applicationCount ?? 0} aplicações encontradas.</p>
             )}
             {testResult && !testResult.ok && <p className="text-sm text-status-error">{testResult.error}</p>}
 
             <div className="flex gap-2">
               <Button variant="ghost" className="flex-1" onClick={() => router.replace("/")}>
-                Skip for now
+                Pular por agora
               </Button>
               <Button variant="primary" className="flex-1" disabled={busy || !testResult?.ok} onClick={handleSaveProvider}>
-                Save &amp; Continue
+                Salvar e continuar
               </Button>
             </div>
           </div>
@@ -148,8 +148,8 @@ export default function OnboardingPage() {
 
         {step === "done" && (
           <div className="text-center">
-            <h2 className="mb-2 text-lg font-semibold text-status-running">Connection successful</h2>
-            <p className="mb-6 text-sm text-muted">Your infrastructure is now part of the Universe.</p>
+            <h2 className="mb-2 text-lg font-semibold text-status-running">Conexão estabelecida</h2>
+            <p className="mb-6 text-sm text-muted">A infraestrutura já está conectada ao Universe.</p>
             <Button
               variant="primary"
               className="w-full"
@@ -158,7 +158,7 @@ export default function OnboardingPage() {
                 router.refresh();
               }}
             >
-              Enter Universe
+              Entrar no Universe
             </Button>
           </div>
         )}

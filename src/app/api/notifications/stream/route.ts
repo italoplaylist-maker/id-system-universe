@@ -35,11 +35,20 @@ export async function GET(request: Request) {
       };
       send("retry: 3000\n: connected\n\n");
       // preferências mudam sem reconectar: relê de vez em quando
-      const refresh = setInterval(() => {
-        prisma.notificationPreference.findUnique({ where: { userId: recipient.user.id } }).then((p) => {
-          recipient.enabled = prefsToEnabled(p);
-        }).catch(() => undefined);
-      }, 30_000);
+      const refresh = setInterval(async () => {
+        try {
+          const current = await requireSessionUser();
+          const [scope, prefs] = await Promise.all([
+            getProjectScope(current),
+            prisma.notificationPreference.findUnique({ where: { userId: current.id } }),
+          ]);
+          recipient.user = current;
+          recipient.scope = scope;
+          recipient.enabled = prefsToEnabled(prefs);
+        } catch {
+          cleanup();
+        }
+      }, 15_000);
       const unsubscribe = notificationBus.subscribe((m) => {
         if (audienceAllows(recipient, m.kind, m.audience)) send(`event: notify\ndata: ${JSON.stringify(m.payload)}\n\n`);
       });

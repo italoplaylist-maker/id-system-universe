@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { formatAgo } from "@/lib/format-metrics";
 import { useAgentCommandMutations, useAgentCommands, useAgentTimeline, useDecideApproval, type AgentSessionView, type AgentTimelineItem } from "@/hooks/use-agents";
-import { agentTitle } from "@/components/universe/hq/office/agent-desk";
+import { agentTitle } from "@/lib/agent-title";
 
 const STATE = { WORKING: { label: "Trabalhando", cls: "text-status-deploying" }, IDLE: { label: "Aguardando", cls: "text-muted" }, APPROVAL: { label: "Aguarda sua aprovação", cls: "text-status-warning" }, ERROR: { label: "Erro na ferramenta", cls: "text-status-error" } } as const;
 

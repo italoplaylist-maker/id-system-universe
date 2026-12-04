@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "ID System Universe",
-  description: "Infrastructure control plane for the ID System SaaS ecosystem.",
+  description: "Central de operações e infraestrutura da ID System.",
   applicationName: "ID System Universe",
   appleWebApp: { capable: true, title: "Universe", statusBarStyle: "black-translucent" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
@@ -26,13 +26,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="pt-BR" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-background text-foreground">
+        <script dangerouslySetInnerHTML={{ __html: "try{document.documentElement.dataset.theme=localStorage.getItem('universe-theme')||'system'}catch{}" }} />
         <QueryProvider>
           {children}
           <NotificationBridge />
           <Toaster
-            theme="dark"
             position="bottom-right"
             toastOptions={{
               style: {

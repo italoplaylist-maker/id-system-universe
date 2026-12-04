@@ -83,11 +83,11 @@ export function ServerDetail({ server }: { server: ServerOverview }) {
         <Fact label="Uptime" value={formatUptime(l.uptimeSec)} sub={`${l.procs} processos · ${l.containersRunning}/${l.containersTotal} containers`} />
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xs uppercase tracking-[0.2em] text-muted">Histórico</h2>
-        <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Período">
+        <div className="flex flex-wrap rounded-md border border-border p-0.5" role="group" aria-label="Período">
           {(Object.keys(RANGE_LABEL) as RangeKey[]).map((r) => (
-            <button key={r} onClick={() => setRange(r)} aria-pressed={range === r} className={cn("rounded px-3 py-1 text-xs", range === r ? "bg-accent text-black" : "text-muted hover:text-foreground")}>
+            <button key={r} onClick={() => setRange(r)} aria-pressed={range === r} className={cn("rounded px-3 py-1 text-xs", range === r ? "bg-accent text-on-accent" : "text-muted hover:text-foreground")}>
               {RANGE_LABEL[r]}
             </button>
           ))}

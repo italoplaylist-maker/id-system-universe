@@ -32,16 +32,17 @@ export function WhatsAppPanel() {
   const [attempt, setAttempt] = useState(0);
   const live = useWhatsAppConnection(connecting && !done, true, attempt);
   const view = live.data ?? first;
-  const [textQr, setTextQr] = useState<string>();
+  const [generatedQr, setGeneratedQr] = useState<{ text: string; url: string }>();
+  const textQr = generatedQr?.text === view?.qrText ? generatedQr?.url : undefined;
   const waiting = connecting && !done && view?.state !== "connected";
   const connected = config?.configured || view?.state === "connected";
 
   useEffect(() => {
     let active = true;
-    setTextQr(undefined);
-    if (!view?.qrText) return;
-    QRCode.toDataURL(view.qrText, { width: 448, margin: 1, errorCorrectionLevel: "M" })
-      .then((url) => { if (active) setTextQr(url); })
+    const text = view?.qrText;
+    if (!text) return;
+    QRCode.toDataURL(text, { width: 448, margin: 1, errorCorrectionLevel: "M" })
+      .then((url) => { if (active) setGeneratedQr({ text, url }); })
       .catch(() => { if (active) toast.error("A Evolution devolveu um QR Code inválido."); });
     return () => { active = false; };
   }, [view?.qrText]);
@@ -138,10 +139,10 @@ export function WhatsAppPanel() {
               )}
               {view.pairingCode ? <p className="text-xs">Ou digite o código: <b>{view.pairingCode}</b></p> : null}
               <p className="text-[11px] text-muted">O QR renova sozinho a cada poucos segundos.</p>
-              {view.state === "qr_expired" || view.state === "communication_error" || view.state === "invalid_credentials" ? <p className="text-xs text-destructive">{view.detail ?? "Não foi possível concluir a conexão."}</p> : null}
+              {view.state === "qr_expired" || view.state === "communication_error" || view.state === "invalid_credentials" ? <p className="text-xs text-status-error">{view.detail ?? "Não foi possível concluir a conexão."}</p> : null}
             </div>
           ) : null}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="primary" size="sm" onClick={connect} disabled={start.isPending || (waiting && view?.state !== "qr_expired")}>
               {connected ? "Reconectar com QR Code" : "Conectar com QR Code"}
             </Button>

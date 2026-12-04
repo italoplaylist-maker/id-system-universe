@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 
+const glibcBuild = process.platform === "linux"
+  && Boolean((process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime);
+
 const nextConfig: NextConfig = {
   // Required for the Docker image (see Dockerfile) — produces .next/standalone
   // with only the files actually needed to run `node server.js`.
@@ -16,7 +19,18 @@ const nextConfig: NextConfig = {
     // Se algum dia um merge for feito com o CI vermelho, os erros de tipo chegariam à produção: não faça isso.
     ignoreBuildErrors: true,
   },
-  outputFileTracingIncludes: { "/*": ["./node_modules/@anthropic-ai/claude-agent-sdk*/**/*", "./skill-packs/**/*"] },
+  // A imagem Debian usa o binário glibc do SDK. A variante musl fica fora
+  // do standalone quando o build também roda em glibc.
+  outputFileTracingExcludes: glibcBuild
+    ? { "/*": ["./node_modules/@anthropic-ai/claude-agent-sdk-linux-*-musl/**/*"] }
+    : undefined,
+  outputFileTracingIncludes: { "/*": [
+    "./node_modules/@anthropic-ai/claude-agent-sdk/**/*",
+    glibcBuild
+      ? `./node_modules/@anthropic-ai/claude-agent-sdk-linux-${process.arch}/**/*`
+      : "./node_modules/@anthropic-ai/claude-agent-sdk-*/**/*",
+    "./skill-packs/**/*",
+  ] },
 };
 
 export default nextConfig;

@@ -1,37 +1,42 @@
 "use client";
 
-import { GitBranch, Server, MessageCircle, Boxes } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { cn } from "@/lib/cn";
+import Link from "next/link";
+import { GitBranch, Server, MessageCircle, Boxes, Bot, ArrowUpRight } from "lucide-react";
 import { useIntegrations } from "@/hooks/use-integrations";
-import type { IntegrationState } from "@/server/integrations/overview";
+import { useOrchestratorStatus } from "@/hooks/use-orchestrator";
+import { Button } from "@/components/ui/button";
+import { EmptyState, LoadingSkeleton, panelClass, StatusIndicator } from "@/components/workspace/page-ui";
 
-const STATE_LABEL: Record<IntegrationState, string> = { CONNECTED: "CONECTADO", DISCONNECTED: "DESCONECTADO", PROBLEM: "COM PROBLEMA" };
-const STATE_CLASS: Record<IntegrationState, string> = {
-  CONNECTED: "border-status-running/40 bg-status-running/10 text-status-running",
-  DISCONNECTED: "border-border bg-surface-raised text-muted",
-  PROBLEM: "border-status-error/40 bg-status-error/10 text-status-error",
-};
-const ICONS = { github: GitBranch, coolify: Boxes, whatsapp: MessageCircle, servers: Server } as const;
+const LABELS = { CONNECTED: "Conectado", DISCONNECTED: "Desconectado", PROBLEM: "Atenção" };
+const TONES = { CONNECTED: "text-status-running", DISCONNECTED: "text-muted", PROBLEM: "text-status-warning" };
+const ICONS = { github: GitBranch, coolify: Boxes, whatsapp: MessageCircle, servers: Server };
+const HREFS = { github: "#github", coolify: "/settings/infrastructure", whatsapp: "#whatsapp", servers: "/servers" };
 
 export function IntegrationCards() {
-  const { data, isLoading } = useIntegrations();
+  const query = useIntegrations();
+  const claude = useOrchestratorStatus();
+
+  if (query.isLoading) return <LoadingSkeleton count={4} />;
+
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {isLoading && <p className="text-sm text-muted">Carregando…</p>}
-      {data?.map((card) => {
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+      {query.isError && <EmptyState error title="Falha ao consultar integrações"><Button size="sm" onClick={() => void query.refetch()}>Tentar novamente</Button></EmptyState>}
+      {query.data?.map((card) => {
         const Icon = ICONS[card.key];
-        return (
-          <Card key={card.key} className="p-4">
-            <div className="flex items-center justify-between">
-              <Icon className="h-5 w-5 text-muted" />
-              <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wider", STATE_CLASS[card.state])}>{STATE_LABEL[card.state]}</span>
-            </div>
-            <h3 className="mt-3 text-sm font-semibold">{card.name}</h3>
-            <p className="mt-1 text-xs text-muted">{card.detail}</p>
-          </Card>
-        );
+        return <article key={card.key} className={`${panelClass} flex flex-col gap-2 p-4`}>
+          <div className="flex items-center gap-2"><Icon size={16} className="text-muted" /><h2 className="text-sm font-semibold">{card.name}</h2></div>
+          <StatusIndicator label={LABELS[card.state]} tone={TONES[card.state]} />
+          <p className="break-words text-xs text-muted">{card.detail}</p>
+          {card.lastSyncAt && <p className="text-xs text-muted">Última sincronização em {new Date(card.lastSyncAt).toLocaleString("pt-BR")}</p>}
+          <Link href={HREFS[card.key]} className="mt-auto flex items-center gap-1 pt-2 text-xs font-medium text-accent">Configurar <ArrowUpRight size={13} /></Link>
+        </article>;
       })}
+      <article className={`${panelClass} flex flex-col gap-2 p-4`}>
+        <div className="flex items-center gap-2"><Bot size={16} className="text-muted" /><h2 className="text-sm font-semibold">Claude</h2></div>
+        <StatusIndicator label={claude.data ? claude.data.authenticated ? "Conectado" : "Desconectado" : "Indisponível"} tone={claude.data?.authenticated ? "text-status-running" : "text-muted"} />
+        <p className="text-xs text-muted">Execução de tarefas pelo Claude Agent SDK.</p>
+        <Link href="/agents?view=commands" className="mt-auto flex items-center gap-1 pt-2 text-xs font-medium text-accent">Configurar <ArrowUpRight size={13} /></Link>
+      </article>
     </div>
   );
 }

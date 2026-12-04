@@ -41,17 +41,6 @@ export function useBillingSummary(query: ChargeQuery = {}, enabled = true) {
   });
 }
 
-/** Só contagens agregadas — é o que o 3D pode exibir. */
-export function useBillingCounts(enabled: boolean) {
-  return useQuery({
-    queryKey: ["billing", "counts"],
-    queryFn: () => apiFetch<{ counts: { pending: number; overdue: number; dueToday: number } }>("/api/billing/counts"),
-    select: (data) => data.counts,
-    enabled,
-    refetchInterval: 60_000,
-  });
-}
-
 export function useCharges(query: ChargeQuery = {}, enabled = true) {
   return useQuery({
     queryKey: ["billing", "charges", query],

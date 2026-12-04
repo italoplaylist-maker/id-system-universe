@@ -410,7 +410,7 @@ export async function getBillingSummary(filters: Pick<ChargeFilters, "clientId" 
   };
 }
 
-/** Só contagens — é o que a Central de Comando (3D) pode mostrar; nunca valores nem nomes. */
+/** Contagens agregadas de cobranças, sem valores ou nomes. */
 export async function getBillingCounts(user: SessionUser): Promise<{ pending: number; overdue: number; dueToday: number }> {
   const scope = await getProjectScope(user);
   const settings = await getBillingSettings();
