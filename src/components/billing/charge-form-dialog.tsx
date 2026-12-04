@@ -165,8 +165,8 @@ function ChargeForm({ defaultClientId, defaultProjectId, onDone }: { defaultClie
   );
 }
 
-export function ChargeFormDialog({ defaultClientId, defaultProjectId }: { defaultClientId?: string; defaultProjectId?: string }) {
-  const [open, setOpen] = useState(false);
+export function ChargeFormDialog({ defaultClientId, defaultProjectId, defaultOpen = false }: { defaultClientId?: string; defaultProjectId?: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

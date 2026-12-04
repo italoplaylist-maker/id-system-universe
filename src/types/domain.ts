@@ -24,6 +24,7 @@ export interface UniverseApplication {
   status: UniverseApplicationStatus;
   fqdn: string | null;
   repository: string | null;
+  autoDeploy?: boolean | null;
   branch: string | null;
   lastDeployedAt: string | null;
   lastSyncedAt: string;
@@ -38,6 +39,7 @@ export interface UniverseProject {
   slug: string;
   description: string | null;
   icon: string | null;
+  category: string | null;
   accent: string;
   enabled: boolean;
   archivedAt: string | null;

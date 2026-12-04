@@ -72,8 +72,9 @@ export function useTestWhatsApp() {
 }
 
 export interface WhatsAppConnectionView {
-  state: "none" | "qr" | "connecting" | "open" | "error";
+  state: "disconnected" | "creating" | "generating_qr" | "awaiting_scan" | "connecting" | "connected" | "qr_expired" | "communication_error" | "invalid_credentials";
   qr?: string;
+  qrText?: string;
   pairingCode?: string;
   instance?: string;
   number?: string | null;
@@ -87,7 +88,7 @@ export function useWhatsAppConnection(enabled: boolean, refreshQr: boolean, atte
     queryKey: ["integrations", "whatsapp", "connection", refreshQr, attempt],
     queryFn: async () => {
       const r = await apiFetch<{ connection: WhatsAppConnectionView }>(`/api/integrations/whatsapp/connect${refreshQr ? "?qr=1" : ""}`);
-      if (r.connection.state === "open") invalidate();
+      if (r.connection.state === "connected") invalidate();
       return r.connection;
     },
     enabled,

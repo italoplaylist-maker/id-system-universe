@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
@@ -22,6 +23,7 @@ interface Payload {
  * Vem do servidor por SSE e só traz o que o usuário pode ver. O push do celular/computador usa o mesmo aviso.
  */
 export function NotificationBridge() {
+  const cache = useQueryClient();
   const pathname = usePathname();
   // Nas telas de login/onboarding nem consulta a sessão (não polui o cache de "quem sou eu").
   const publicPage = pathname === "/login" || pathname.startsWith("/onboarding");
@@ -40,6 +42,7 @@ export function NotificationBridge() {
       }
       if (seen.has(p.id)) return;
       seen.add(p.id);
+      void cache.invalidateQueries({ queryKey: ["notification-history"] });
       const options = {
         id: p.tag, // mesma tag substitui o pop-up anterior em vez de empilhar
         description: p.body || undefined,
@@ -52,7 +55,7 @@ export function NotificationBridge() {
       else toast.info(p.title, options);
     });
     return () => es.close();
-  }, [loggedIn]);
+  }, [loggedIn, cache]);
 
   // Lembrete único por aparelho: sem push nem WhatsApp, os avisos só chegam com o app aberto.
   const setOpen = useUiStore((st) => st.setNotificationsOpen);

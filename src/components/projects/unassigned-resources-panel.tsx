@@ -17,9 +17,9 @@ function SuggestionRow({ suggestion }: { suggestion: ProjectSuggestion }) {
     if (!suggestion.matchedProjectId) return;
     try {
       await assign.mutateAsync({ projectId: suggestion.matchedProjectId, resourceIds: suggestion.resourceIds });
-      toast.success(`Assigned ${suggestion.resourceNames.length} resource(s) to ${suggestion.matchedProjectName}.`);
+      toast.success(`${suggestion.resourceNames.length} recurso(s) vinculado(s) a ${suggestion.matchedProjectName}.`);
     } catch (error) {
-      toast.error(error instanceof ApiClientError ? error.message : "Could not assign resources.");
+      toast.error(error instanceof ApiClientError ? error.message : "Não foi possível vincular os recursos.");
     }
   }
 
@@ -30,11 +30,11 @@ function SuggestionRow({ suggestion }: { suggestion: ProjectSuggestion }) {
       <div>
         <p className="text-muted">{suggestion.resourceNames.join(", ")}</p>
         <p>
-          Suggested project: <span className="font-medium">{suggestion.matchedProjectName}</span>
+          Sistema sugerido: <span className="font-medium">{suggestion.matchedProjectName}</span>
         </p>
       </div>
       <Button variant="primary" size="sm" onClick={accept} disabled={assign.isPending}>
-        Accept
+        Aceitar
       </Button>
     </div>
   );
@@ -65,7 +65,7 @@ export function UnassignedResourcesPanel() {
       toast.success(`${selected.size} resource(s) assigned.`);
       setSelected(new Set());
     } catch (error) {
-      toast.error(error instanceof ApiClientError ? error.message : "Could not assign resources.");
+      toast.error(error instanceof ApiClientError ? error.message : "Não foi possível vincular os recursos.");
     }
   }
 
@@ -74,14 +74,14 @@ export function UnassignedResourcesPanel() {
   return (
     <Card className="mb-6">
       <CardHeader>
-        <h3 className="text-sm font-semibold">Unassigned Resources</h3>
-        <span className="text-xs text-muted">{resources?.length ?? 0} unassigned</span>
+        <h3 className="text-sm font-semibold">Recursos sem sistema</h3>
+        <span className="text-xs text-muted">{isLoading ? "Carregando…" : `${resources?.length ?? 0} sem vínculo`}</span>
       </CardHeader>
       <CardContent className="space-y-3">
         {suggestions && suggestions.length > 0 && (
           <div className="space-y-2">
             <p className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted">
-              <Sparkles className="h-3.5 w-3.5" /> Suggestions
+              <Sparkles className="h-3.5 w-3.5" /> Sugestões
             </p>
             {suggestions.map((s) => (
               <SuggestionRow key={s.stem} suggestion={s} />
@@ -92,7 +92,7 @@ export function UnassignedResourcesPanel() {
         {resources && resources.length > 0 && (
           <div className="space-y-2">
             {resources.map((resource) => (
-              <label key={resource.id} className="flex cursor-pointer items-center gap-3 rounded-md border border-border px-3 py-2 text-sm hover:border-accent/40">
+              <label key={resource.id} className="flex cursor-pointer flex-wrap items-center gap-3 rounded-md border border-border px-3 py-2 text-sm hover:border-accent/40">
                 <input type="checkbox" checked={selected.has(resource.id)} onChange={() => toggle(resource.id)} className="accent-accent" />
                 <span className="flex-1">{resource.name}</span>
                 <span className="text-xs text-muted">{resource.providerName}</span>
@@ -100,13 +100,14 @@ export function UnassignedResourcesPanel() {
               </label>
             ))}
 
-            <div className="flex items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               <select
                 value={targetProjectId}
                 onChange={(e) => setTargetProjectId(e.target.value)}
-                className="h-9 flex-1 rounded-md border border-border bg-surface px-3 text-sm text-foreground"
+                aria-label="Sistema de destino"
+                className="h-9 min-w-36 flex-1 rounded-md border border-border bg-surface px-3 text-sm text-foreground"
               >
-                <option value="">Assign selected to…</option>
+                <option value="">Selecione um sistema…</option>
                 {projects?.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -114,7 +115,7 @@ export function UnassignedResourcesPanel() {
                 ))}
               </select>
               <Button variant="primary" size="sm" disabled={!targetProjectId || selected.size === 0 || assign.isPending} onClick={handleAssign}>
-                Assign to Project
+                Vincular ao sistema
               </Button>
             </div>
           </div>

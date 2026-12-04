@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { GitBranch, RefreshCw, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useGitHubRepositories } from "@/hooks/use-github-repos";
+import { useApplications } from "@/hooks/use-applications";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +20,9 @@ function errorText(error: unknown, fallback: string): string {
 
 export function GitHubPanel() {
   const { data } = useGitHubIntegration();
+  const { data: repositories } = useGitHubRepositories();
+  const { data: applications } = useApplications();
+  const [repositoryFilter, setRepositoryFilter] = useState("");
   const update = useUpdateGitHubConfig();
   const connect = useConnectGitHub();
   const sync = useSyncGitHub();
@@ -89,6 +95,20 @@ export function GitHubPanel() {
             ))}
           </div>
         </section>
+
+        {!!repositories?.length && <section className="space-y-2">
+          <h4 className="text-sm font-semibold">Repositórios conectados</h4>
+          <Input type="search" aria-label="Buscar repositório" placeholder="Buscar repositório…" value={repositoryFilter} onChange={(event) => setRepositoryFilter(event.target.value)} />
+          <div className="max-h-64 divide-y divide-border overflow-auto rounded-md border border-border">
+            {repositories.filter((repo) => repo.fullName.toLowerCase().includes(repositoryFilter.toLowerCase())).map((repo) => {
+              const linked = new Map(applications?.flatMap((app) => app.repository === repo.fullName && app.autoDeploy !== null && app.projectId ? [[app.projectId, app.projectName] as const] : []));
+              return <div key={repo.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span className="break-all">{repo.fullName}</span>
+                {linked.size ? <div className="flex flex-wrap gap-2">{[...linked].map(([id, name]) => <Link className="text-xs text-accent" key={id} href={`/projects/${id}`}>{name}</Link>)}</div> : <span className="text-xs text-muted">Sem sistema vinculado</span>}
+              </div>;
+            })}
+          </div>
+        </section>}
 
         <section className="space-y-3">
           <h4 className="text-xs uppercase tracking-[0.2em] text-muted">Credenciais do App (somente servidor)</h4>

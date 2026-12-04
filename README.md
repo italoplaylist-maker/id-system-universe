@@ -2,8 +2,7 @@
 
 Infrastructure control plane for the ID System SaaS ecosystem: connect one or
 more Coolify instances, see every application's real status, logs and
-deployments, and act on them (start/stop/restart/redeploy) — with a 3D
-"command center" visualization on top of a real, audited backend.
+deployments, and manage infrastructure, Claude agents, clients and billing in one workspace.
 
 Coolify stays the source of truth for infrastructure. This app only caches
 what the UI needs (application list, status, deployment history) and never
@@ -12,7 +11,7 @@ duplicates Coolify's own database.
 ## Stack
 
 Next.js 16 (App Router) · React 19 · TypeScript (strict) · Tailwind CSS ·
-React Three Fiber / Three.js · Zustand · TanStack Query · Prisma 6 ·
+Zustand · TanStack Query · Prisma 6 ·
 PostgreSQL · Zod · Argon2id (`@node-rs/argon2`)
 
 ## Architecture

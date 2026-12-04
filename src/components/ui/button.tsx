@@ -5,7 +5,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md";
 
 const VARIANT_CLASSES: Record<Variant, string> = {
-  primary: "bg-accent text-black hover:bg-accent/90 focus-visible:ring-accent",
+  primary: "bg-accent text-on-accent hover:bg-accent/90 focus-visible:ring-accent",
   secondary: "bg-surface-raised text-foreground border border-border hover:border-accent/50 focus-visible:ring-accent",
   ghost: "text-muted hover:text-foreground hover:bg-surface-raised focus-visible:ring-accent",
   danger: "bg-status-error/10 text-status-error border border-status-error/40 hover:bg-status-error/20 focus-visible:ring-status-error",

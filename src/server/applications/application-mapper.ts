@@ -4,6 +4,7 @@ import type { UniverseApplication, UniverseApplicationStatus } from "@/types/dom
 export type ApplicationWithRelations = Application & {
   provider: InfrastructureProvider;
   project?: Project | null;
+  repositoryLink?: { autoDeploy: boolean; repositoryFullName: string } | null;
 };
 
 /** Pending operation always resolves to DEPLOYING — regardless of the cached raw status. */
@@ -12,7 +13,7 @@ export function effectiveStatusFromRow(row: Pick<Application, "pendingOperation"
   return row.status as UniverseApplicationStatus;
 }
 
-/** The one place an Application row (a "resource", in HQ terms) becomes the shape the API/UI sees. */
+/** The one place an Application row becomes the shape the API/UI sees. */
 export function toUniverseApplication(row: ApplicationWithRelations): UniverseApplication {
   return {
     id: row.id,
@@ -29,7 +30,8 @@ export function toUniverseApplication(row: ApplicationWithRelations): UniverseAp
     description: row.description,
     status: effectiveStatusFromRow(row),
     fqdn: row.fqdn,
-    repository: row.repository,
+    repository: row.repositoryLink?.repositoryFullName ?? row.repository,
+    autoDeploy: row.repositoryLink?.autoDeploy ?? null,
     branch: row.branch,
     lastDeployedAt: row.lastDeployedAt?.toISOString() ?? null,
     lastSyncedAt: row.lastSyncedAt.toISOString(),

@@ -16,6 +16,7 @@ export interface AuditEventRow {
 }
 
 export interface UniverseEventRow {
+  projectId: string | null;
   id: string;
   type: string;
   message: string;

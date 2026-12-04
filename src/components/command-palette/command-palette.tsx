@@ -3,195 +3,91 @@
 import { useEffect, useState } from "react";
 import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { Rocket, Search } from "lucide-react";
 import { toast } from "sonner";
-import { Activity, FileText, RotateCw, Rocket, Settings, ListChecks, Building2 } from "lucide-react";
-import { useApplications, useRedeployApplication, useRestartApplication } from "@/hooks/use-applications";
-import { useProjects } from "@/hooks/use-projects";
+import { useRedeployApplication } from "@/hooks/use-applications";
+import type { CurrentUser } from "@/hooks/use-session";
 import { useUiStore } from "@/store/ui-store";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { ApiClientError } from "@/lib/api-client";
-import type { UniverseApplication } from "@/types/domain";
+import { apiFetch } from "@/lib/api-client";
+import { canUser } from "@/server/auth/rbac";
+import { normalizeSearch } from "@/lib/system-display";
+import { navigationFor, notificationsPage } from "@/components/workspace/navigation";
 
-export function CommandPalette() {
+interface Result { group: string; id: string; label: string; href?: string }
+const itemClass = "flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface-raised";
+
+export function CommandPalette({ user }: { user: CurrentUser }) {
   const router = useRouter();
-  const { commandPaletteOpen, setCommandPaletteOpen, selectApplication, requestTab } = useUiStore();
-  const { data: applications } = useApplications();
-  const { data: projects } = useProjects();
-  const restart = useRestartApplication();
+  const { commandPaletteOpen: open, setCommandPaletteOpen: setOpen, selectApplication, requestTab } = useUiStore();
+  const [input, setInput] = useState("");
+  const [term, setTerm] = useState("");
+  const [resource, setResource] = useState<Result | null>(null);
+  const [confirm, setConfirm] = useState<Result | null>(null);
   const redeploy = useRedeployApplication();
 
-  const [activeApp, setActiveApp] = useState<UniverseApplication | null>(null);
-  const [confirmKind, setConfirmKind] = useState<"restart" | "redeploy" | null>(null);
-
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setCommandPaletteOpen(!commandPaletteOpen);
-      }
-      if (e.key === "Escape" && activeApp) {
-        setActiveApp(null);
-      }
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen, activeApp]);
+    const timer = setTimeout(() => setTerm(input.trim()), 180);
+    return () => clearTimeout(timer);
+  }, [input]);
 
-  function closeAll() {
-    setCommandPaletteOpen(false);
-    setActiveApp(null);
+  const results = useQuery({
+    queryKey: ["global-search", user.id, term],
+    queryFn: ({ signal }) => apiFetch<{ items: Result[] }>(`/api/search?q=${encodeURIComponent(term)}`, { signal }),
+    enabled: open && !resource && term.length >= 2,
+    staleTime: 15_000,
+  });
+
+  const items = new Map<string, Result[]>();
+  if (input.trim() === term) for (const item of results.data?.items ?? []) {
+    const group = items.get(item.group) ?? [];
+    group.push(item);
+    items.set(item.group, group);
+  }
+  const destinations = [...navigationFor(user).flatMap((group) => group.items), notificationsPage];
+  const matches = destinations.filter((item) => normalizeSearch(item.label).includes(normalizeSearch(input)));
+
+  function close() {
+    setOpen(false);
+    setResource(null);
+    setInput("");
   }
 
-  /** Closes just the palette dialog, keeping `activeApp` so a follow-up ConfirmDialog can reference it. */
-  function closePaletteOnly() {
-    setCommandPaletteOpen(false);
-  }
+  function navigate(href: string) { close(); router.push(href); }
 
-  function openApp(app: UniverseApplication) {
-    selectApplication(app.id);
-    closeAll();
-  }
-
-  function openLogs(app: UniverseApplication) {
-    selectApplication(app.id);
-    requestTab("logs");
-    closeAll();
-  }
-
-  async function runRestart(app: UniverseApplication) {
-    try {
-      await restart.mutateAsync(app.id);
-      toast.success(`${app.name} restart requested.`);
-    } catch (error) {
-      toast.error(error instanceof ApiClientError ? error.message : "Restart failed.");
-    }
-  }
-
-  async function runRedeploy(app: UniverseApplication) {
-    try {
-      await redeploy.mutateAsync({ id: app.id, force: false });
-      toast.success(`${app.name} redeploy requested.`);
-    } catch (error) {
-      toast.error(error instanceof ApiClientError ? error.message : "Redeploy failed.");
-    }
-  }
-
-  return (
-    <>
-      <Command.Dialog
-        open={commandPaletteOpen}
-        onOpenChange={(open) => {
-          setCommandPaletteOpen(open);
-          if (!open) setActiveApp(null);
-        }}
-        label="Command Palette"
-        className="fixed left-1/2 top-32 z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface-raised shadow-2xl"
-      >
-        <Command.Input
-          autoFocus
-          placeholder={activeApp ? `${activeApp.name} — choose an action…` : "Search projects, resources, or a settings page…"}
-          className="w-full border-b border-border bg-transparent px-4 py-3 text-sm text-foreground outline-none placeholder:text-muted"
-        />
-        <Command.List className="max-h-80 overflow-y-auto p-2">
-          <Command.Empty className="p-4 text-sm text-muted">No results.</Command.Empty>
-
-          {!activeApp && (
-            <>
-              <Command.Group heading="Projects" className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted">
-                {projects?.map((project) => (
-                  <Command.Item
-                    key={project.id}
-                    value={`project ${project.name} ${project.slug}`}
-                    onSelect={() => {
-                      router.push(`/projects/${project.id}`);
-                      closeAll();
-                    }}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface"
-                  >
-                    <Building2 className="h-3.5 w-3.5" />
-                    <span>{project.name}</span>
-                    <span className="text-xs text-muted">{project.health}</span>
-                  </Command.Item>
-                ))}
-              </Command.Group>
-              <Command.Group heading="Resources" className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted">
-                {applications?.map((app) => (
-                  <Command.Item
-                    key={app.id}
-                    value={`${app.projectName ?? ""} ${app.name} ${app.providerName} ${app.status} ${app.repository ?? ""}`}
-                    onSelect={() => setActiveApp(app)}
-                    className="flex cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface"
-                  >
-                    <span>{app.projectName ? `${app.projectName} / ${app.name}` : app.name}</span>
-                    <span className="text-xs text-muted">
-                      {app.providerName} · {app.status}
-                    </span>
-                  </Command.Item>
-                ))}
-              </Command.Group>
-              <Command.Group heading="Go to" className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted">
-                <Command.Item onSelect={() => { router.push("/projects"); closeAll(); }} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                  <Building2 className="h-3.5 w-3.5" /> Projects
-                </Command.Item>
-                <Command.Item onSelect={() => { router.push("/settings/infrastructure"); closeAll(); }} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                  <Settings className="h-3.5 w-3.5" /> Infrastructure Settings
-                </Command.Item>
-                <Command.Item onSelect={() => { router.push("/activity"); closeAll(); }} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                  <ListChecks className="h-3.5 w-3.5" /> Activity
-                </Command.Item>
-              </Command.Group>
-            </>
-          )}
-
-          {activeApp && (
-            <Command.Group heading={activeApp.name} className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted">
-              <Command.Item onSelect={() => openApp(activeApp)} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                <Activity className="h-3.5 w-3.5" /> Open
-              </Command.Item>
-              <Command.Item onSelect={() => openLogs(activeApp)} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                <FileText className="h-3.5 w-3.5" /> Logs
-              </Command.Item>
-              <Command.Item onSelect={() => { closePaletteOnly(); setConfirmKind("restart"); }} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                <RotateCw className="h-3.5 w-3.5" /> Restart
-              </Command.Item>
-              <Command.Item onSelect={() => { closePaletteOnly(); setConfirmKind("redeploy"); }} className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-surface">
-                <Rocket className="h-3.5 w-3.5" /> Redeploy
-              </Command.Item>
-            </Command.Group>
-          )}
-        </Command.List>
-      </Command.Dialog>
-
-      <ConfirmDialog
-        open={confirmKind === "restart" && activeApp !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setConfirmKind(null);
-            setActiveApp(null);
-          }
-        }}
-        title={`Restart ${activeApp?.name}?`}
-        description="The application will be temporarily unavailable."
-        confirmLabel="Restart"
-        onConfirm={() => {
-          if (activeApp) return runRestart(activeApp);
-        }}
-      />
-      <ConfirmDialog
-        open={confirmKind === "redeploy" && activeApp !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setConfirmKind(null);
-            setActiveApp(null);
-          }
-        }}
-        title={`Redeploy ${activeApp?.name}?`}
-        description="A new deployment will be triggered from the current branch."
-        confirmLabel="Redeploy"
-        onConfirm={() => {
-          if (activeApp) return runRedeploy(activeApp);
-        }}
-      />
-    </>
-  );
+  return <>
+    <Command.Dialog open={open} shouldFilter={false} onOpenChange={(value) => value ? setOpen(true) : close()} label="Busca global"
+      overlayClassName="fixed inset-0 z-50 bg-overlay"
+      contentClassName="fixed left-1/2 top-[12dvh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface shadow-xl">
+      <div className="flex items-center gap-3 border-b border-border px-4 text-muted">
+        <Search size={17} />
+        <Command.Input autoFocus aria-label="Buscar no Universe" placeholder={resource ? resource.label : "Buscar sistemas, recursos, clientes…"} value={input}
+          onValueChange={(value) => { setResource(null); setInput(value); }} className="w-full bg-transparent py-3 text-sm text-foreground outline-none placeholder:text-muted" />
+      </div>
+      <Command.List className="max-h-[64dvh] overflow-y-auto p-2">
+        {resource ? <Command.Group heading={resource.label} className="text-xs text-muted">
+          <Command.Item className={itemClass} onSelect={() => { selectApplication(resource.id); close(); }}>Abrir recurso</Command.Item>
+          {canUser(user, "application:logs") && <Command.Item className={itemClass} onSelect={() => { selectApplication(resource.id); requestTab("logs"); close(); }}>Abrir logs</Command.Item>}
+          {canUser(user, "application:redeploy") && <Command.Item className={itemClass} onSelect={() => { setConfirm(resource); close(); }}><Rocket size={14} /> Implantar recurso</Command.Item>}
+        </Command.Group> : <>
+          {results.isError && <p role="alert" className="p-3 text-sm text-status-error">Falha na busca.</p>}
+          {results.isFetching && <p role="status" className="p-3 text-xs text-muted">Buscando…</p>}
+          {[...items].map(([group, members]) => <Command.Group key={group} heading={group} className="px-1 py-1 text-xs text-muted [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1">
+            {members.map((item) => <Command.Item key={item.id} value={item.id} className={itemClass} onSelect={() => item.href ? navigate(item.href) : setResource(item)}><span className="truncate text-foreground">{item.label}</span></Command.Item>)}
+          </Command.Group>)}
+          {!!matches.length && <Command.Group heading="Páginas" className="px-1 py-1 text-xs text-muted [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1">
+            {matches.map(({ href, label, icon: Icon }) => <Command.Item key={href} value={href} onSelect={() => navigate(href)} className={itemClass}><Icon size={15} />{label}</Command.Item>)}
+          </Command.Group>}
+          {canUser(user, "billing:manage") && normalizeSearch("Criar cobrança").includes(normalizeSearch(input)) && <Command.Item className={itemClass} onSelect={() => navigate("/billing?new=1")}>Criar cobrança</Command.Item>}
+          <Command.Empty className="p-3 text-sm text-muted">{input.trim().length < 2 ? "Digite pelo menos dois caracteres." : "Nenhum resultado."}</Command.Empty>
+        </>}
+      </Command.List>
+    </Command.Dialog>
+    <ConfirmDialog open={!!confirm} onOpenChange={(value) => { if (!value) setConfirm(null); }} title={`Implantar ${confirm?.label ?? ""}?`} description="O Universe usará a branch atual do recurso." confirmLabel="Implantar" onConfirm={async () => {
+      if (!confirm) return;
+      await redeploy.mutateAsync({ id: confirm.id, force: false });
+      toast.success("Implantação solicitada.");
+    }} />
+  </>;
 }

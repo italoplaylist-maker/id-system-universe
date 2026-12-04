@@ -125,6 +125,7 @@ model Project {
   slug        String    @unique
   description String?
   icon        String?
+  category    String?
   accent      String    @default("#38bdf8")
   enabled     Boolean   @default(true)
   archivedAt  DateTime?

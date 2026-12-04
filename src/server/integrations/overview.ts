@@ -1,3 +1,4 @@
+import { serverStatus } from "@/server/monitoring/thresholds";
 import { prisma } from "@/server/db/client";
 import { getGitHubConfigStatus } from "@/server/github/github-service";
 import { checkWhatsAppConnection } from "@/server/whatsapp/whatsapp-config";
@@ -10,14 +11,16 @@ export interface IntegrationCard {
   name: string;
   state: IntegrationState;
   detail: string;
+  lastSyncAt?: string | null;
 }
 
 export async function getIntegrationsOverview(): Promise<IntegrationCard[]> {
-  const [github, installations, providers, whatsappSummary] = await Promise.all([
+  const [github, installations, providers, whatsappSummary, monitored] = await Promise.all([
     getGitHubConfigStatus(),
-    prisma.gitHubInstallation.findMany({ select: { status: true, accountLogin: true } }),
-    prisma.infrastructureProvider.findMany({ where: { enabled: true }, select: { health: true } }),
+    prisma.gitHubInstallation.findMany({ select: { status: true, accountLogin: true, lastSyncedAt: true } }),
+    prisma.infrastructureProvider.findMany({ where: { enabled: true }, select: { health: true, lastSuccessAt: true } }),
     getWhatsAppConfigSummary(),
+    prisma.monitoredServer.findMany({ select: { lastSeenAt: true } }),
   ]);
 
   const active = installations.filter((i) => i.status === "ACTIVE");
@@ -50,9 +53,19 @@ export async function getIntegrationsOverview(): Promise<IntegrationCard[]> {
   const serversCard: IntegrationCard = {
     key: "servers",
     name: "Servidores / SSH",
-    state: providers.length === 0 ? "DISCONNECTED" : online === providers.length ? "CONNECTED" : "PROBLEM",
-    detail: providers.length === 0 ? "Nenhum servidor monitorado." : "Servidores monitorados via Coolify. Acesso SSH direto ainda não configurado.",
+    state: !monitored.length ? "DISCONNECTED" : monitored.some((server) => serverStatus(server.lastSeenAt) === "ONLINE") ? "CONNECTED" : "PROBLEM",
+    detail: monitored.length ? `${monitored.length} servidor(es) cadastrados no coletor.` : "Nenhum servidor cadastrado no coletor.",
   };
 
+  githubCard.lastSyncAt = latest(active.map((installation) => installation.lastSyncedAt));
+  coolifyCard.lastSyncAt = latest(providers.map((provider) => provider.lastSuccessAt));
+  serversCard.lastSyncAt = latest(monitored.map((server) => server.lastSeenAt));
+
   return [githubCard, coolifyCard, whatsappCard, serversCard];
+}
+
+
+function latest(values: (Date | null)[]) {
+  const timestamps = values.flatMap((value) => value ? [value.getTime()] : []);
+  return timestamps.length ? new Date(Math.max(...timestamps)).toISOString() : null;
 }

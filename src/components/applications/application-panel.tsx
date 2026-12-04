@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { X, ExternalLink, ChevronDown } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { systemUrl } from "@/lib/system-display";
 import { useUiStore } from "@/store/ui-store";
 import { useSession } from "@/hooks/use-session";
 import {
@@ -42,7 +43,7 @@ export function ApplicationPanel() {
     setTab(requestedTab.tab);
   }
 
-  const { data: app } = useApplicationDetail(selectedApplicationId);
+  const { data: app, error } = useApplicationDetail(selectedApplicationId);
   const start = useStartApplication();
   const stop = useStopApplication();
   const restart = useRestartApplication();
@@ -73,6 +74,7 @@ export function ApplicationPanel() {
     }
   }
 
+  const url = systemUrl(app?.fqdn);
   const role = user?.role;
   const busy = app?.pendingOperation != null;
   // Redeploy/logs/deployment history only make sense for a git-deployed
@@ -93,38 +95,39 @@ export function ApplicationPanel() {
       <div className="flex items-start justify-between border-b border-border p-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold">{app?.name ?? "…"}</h2>
-            {app?.fqdn && (
-              <a href={`https://${app.fqdn}`} target="_blank" rel="noreferrer" className="text-muted hover:text-accent">
+            <h2 className="break-all text-lg font-semibold">{app?.name ?? "…"}</h2>
+            {url && (
+              <a href={url.href} aria-label="Abrir aplicação" target="_blank" rel="noreferrer" className="text-muted hover:text-accent">
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
           </div>
           {app && <StatusBadge status={app.status} className="mt-1.5" />}
         </div>
-        <button onClick={close} className="rounded p-1 text-muted hover:bg-surface hover:text-foreground" aria-label="Close panel">
+        <button onClick={close} className="rounded p-1 text-muted hover:bg-surface hover:text-foreground" aria-label="Fechar painel">
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="flex border-b border-border text-sm">
+      <div className="flex flex-wrap border-b border-border text-sm">
         {tabs.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
             className={cn("flex-1 border-b-2 px-3 py-2 capitalize", activeTab === t ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground")}
           >
-            {t === "logs" ? "Runtime Logs" : t === "github" ? "GitHub" : t}
+            {{ logs: "Logs", github: "GitHub", overview: "Visão geral", deployments: "Implantações" }[t]}
           </button>
         ))}
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
+        {error && <p role="alert" className="p-4 text-sm text-status-error">{error.message}</p>}
         {activeTab === "overview" && app && (
           <div className="h-full space-y-4 overflow-y-auto p-4">
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div>
-                <dt className="text-xs text-muted">Provider</dt>
+                <dt className="text-xs text-muted">Provedor</dt>
                 <dd>{app.providerName}</dd>
               </div>
               <div>
@@ -132,11 +135,11 @@ export function ApplicationPanel() {
                 <dd>{app.branch ?? "—"}</dd>
               </div>
               <div className="col-span-2">
-                <dt className="text-xs text-muted">Repository</dt>
+                <dt className="text-xs text-muted">Repositório</dt>
                 <dd className="truncate">{app.repository ?? "—"}</dd>
               </div>
               <div className="col-span-2">
-                <dt className="text-xs text-muted">Last deployment</dt>
+                <dt className="text-xs text-muted">Última implantação</dt>
                 <dd>{app.lastDeployedAt ? new Date(app.lastDeployedAt).toLocaleString() : "—"}</dd>
               </div>
             </dl>

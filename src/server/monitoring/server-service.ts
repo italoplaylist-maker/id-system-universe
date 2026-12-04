@@ -66,6 +66,7 @@ export interface ContainerSnapshot {
   name: string;
   /** Aplicação do Coolify a que o contêiner pertence (casada pelo UUID no nome) e o repositório dela. */
   appName?: string | null;
+  applicationId?: string | null;
   repository?: string | null;
   branch?: string | null;
   cpuPercent: number;
@@ -136,13 +137,13 @@ export async function listServers(now: Date = new Date()): Promise<ServerOvervie
   const since = new Date(now.getTime() - 60 * 60_000);
   const result: ServerOverview[] = [];
   const apps = await prisma.application.findMany({
-    select: { externalId: true, name: true, repository: true, branch: true, repositoryLink: { select: { repositoryFullName: true, branch: true } } },
+    select: { id: true, externalId: true, name: true, repository: true, branch: true, repositoryLink: { select: { repositoryFullName: true, branch: true } } },
   });
   const attachRepo = (c: { name: string; cpuPercent: number; memMb: number; memPercent: number }): ContainerSnapshot => {
     // Coolify nomeia o contêiner com o UUID do recurso (apps: "<uuid>-<id do deploy>").
-    const app = apps.find((a) => a.externalId.length >= 8 && c.name.startsWith(a.externalId));
+    const app = apps.find((a) => a.externalId.length >= 8 && (c.name === a.externalId || c.name.startsWith(a.externalId + "-")));
     if (!app) return { ...c, appName: null, repository: null, branch: null };
-    return { ...c, appName: app.name, repository: app.repositoryLink?.repositoryFullName ?? app.repository ?? null, branch: app.repositoryLink?.branch ?? app.branch ?? null };
+    return { ...c, applicationId: app.id, appName: app.name, repository: app.repositoryLink?.repositoryFullName ?? app.repository ?? null, branch: app.repositoryLink?.branch ?? app.branch ?? null };
   };
 
   for (const server of servers) {

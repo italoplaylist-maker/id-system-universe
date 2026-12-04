@@ -199,7 +199,8 @@ describe("Central de Cobranças", () => {
     assert.equal(await prisma.universeEvent.count({ where: { type: "BILLING_CLIENT_WITHOUT_WHATSAPP", permission: "billing:view" } }), 1);
   });
 
-  it("pagamento duplo simultâneo gera um único pagamento; reverter restaura avisos futuros", async () => {
+  it("pagamento duplo simultâneo gera um único pagamento; reverter restaura avisos futuros", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: at("2026-11-08T15:00:00Z") });
     const id = await chargeDue("2026-11-10");
     const results = await Promise.allSettled([payCharge(id, {}, admin, actor), payCharge(id, {}, admin, actor)]);
     assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
@@ -220,7 +221,9 @@ describe("Central de Cobranças", () => {
     assert.equal((await getChargeDetail(id, admin)).status, "CANCELADA");
   });
 
-  it("recorrência mensal é idempotente por competência e gera a seguinte após pagar", async () => {
+  it("recorrência mensal é idempotente por competência e gera a seguinte após pagar", async (t) => {
+    const day20 = at("2026-10-20T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date"], now: day20 });
     const { id: recId } = await createRecurrence(
       { clientId, description: "Mensalidade", amountCents: 80000, period: "MONTHLY", dueDay: 10, startDate: "2026-10-10", rules: RULES },
       admin,
@@ -228,7 +231,6 @@ describe("Central de Cobranças", () => {
     );
 
     // 20/10: outubro (10/10) e novembro (10/11 ≤ 20/10 + 31d) existem.
-    const day20 = at("2026-10-20T15:00:00Z");
     const first = await generateAllRecurringCharges(day20);
     const second = await generateAllRecurringCharges(day20);
     const third = await Promise.all([generateAllRecurringCharges(day20), generateAllRecurringCharges(day20)]);

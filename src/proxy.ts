@@ -39,10 +39,6 @@ export function proxy(request: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  if (hasSession && pathname === "/login") {
-    return redirectTo(request, "/");
-  }
-
   return NextResponse.next();
 }
 

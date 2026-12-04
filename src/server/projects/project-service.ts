@@ -36,6 +36,7 @@ function toUniverseProject(project: Project & { resources: (ApplicationForHealth
     slug: project.slug,
     description: project.description,
     icon: project.icon,
+    category: project.category,
     accent: project.accent,
     enabled: project.enabled,
     archivedAt: project.archivedAt?.toISOString() ?? null,
@@ -90,6 +91,7 @@ const createProjectSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(500).optional(),
   icon: z.string().max(40).optional(),
+  category: z.string().trim().max(60).optional(),
   accent: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -114,6 +116,7 @@ export async function createProject(input: unknown, actor: { userId: string; ip?
       slug,
       description: parsed.data.description,
       icon: parsed.data.icon,
+      category: parsed.data.category || null,
       accent: parsed.data.accent ?? "#38bdf8",
     },
   });
@@ -135,6 +138,7 @@ const updateProjectSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   description: z.string().max(500).nullable().optional(),
   icon: z.string().max(40).nullable().optional(),
+  category: z.string().trim().max(60).nullable().optional(),
   accent: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -158,6 +162,7 @@ export async function updateProject(
       name: parsed.data.name,
       description: parsed.data.description,
       icon: parsed.data.icon,
+      category: parsed.data.category,
       accent: parsed.data.accent,
       enabled: parsed.data.enabled,
       archivedAt: parsed.data.archived === undefined ? undefined : parsed.data.archived ? new Date() : null,
