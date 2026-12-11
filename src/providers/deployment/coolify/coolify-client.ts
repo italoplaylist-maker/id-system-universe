@@ -14,6 +14,18 @@ import type {
 } from "./coolify-types";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** O Coolify limita requisições por token (HTTP 429). Reenviamos poucas vezes, respeitando Retry-After. */
+const MAX_RATE_LIMIT_RETRIES = 3;
+const MAX_RETRY_WAIT_MS = 5_000;
+/** GETs idênticos feitos quase juntos (telas que atualizam sozinhas) compartilham a mesma chamada. */
+const GET_CACHE_TTL_MS = 3_000;
+const getCache = new Map<string, { at: number; promise: Promise<unknown> }>();
+
+function retryDelayMs(response: Response, attempt: number): number {
+  const header = Number(response.headers.get("retry-after"));
+  const base = Number.isFinite(header) && header > 0 ? header * 1000 : 1000 * 2 ** attempt;
+  return Math.min(base, MAX_RETRY_WAIT_MS);
+}
 
 /**
  * Every Coolify REST endpoint this product calls lives here, and only here —
@@ -67,6 +79,34 @@ export class CoolifyClient {
         if (value !== undefined) url.searchParams.set(key, String(value));
       }
     }
+    if ((options.method ?? "GET") !== "GET") return this.send<T>(url, options);
+
+    const key = `${this.token.slice(-8)}|${url.toString()}`;
+    const hit = getCache.get(key);
+    if (hit && Date.now() - hit.at < GET_CACHE_TTL_MS) return hit.promise as Promise<T>;
+    const promise = this.send<T>(url, options);
+    getCache.set(key, { at: Date.now(), promise });
+    promise.catch(() => getCache.delete(key)); // erro não fica em cache
+    if (getCache.size > 200) for (const [k, v] of getCache) if (Date.now() - v.at > GET_CACHE_TTL_MS) getCache.delete(k);
+    return promise;
+  }
+
+  private async send<T>(url: URL, options: RequestOptions): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.sendOnce<T>(url, options);
+      } catch (error) {
+        // 429 = o Coolify não processou nada, então reenviar (inclusive o POST de deploy) é seguro.
+        if (error instanceof ProviderError && error.statusCode === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+          await new Promise((r) => setTimeout(r, (error as ProviderError & { retryAfterMs?: number }).retryAfterMs ?? 1000 * 2 ** attempt));
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+
+  private async sendOnce<T>(url: URL, options: RequestOptions): Promise<T> {
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -95,7 +135,9 @@ export class CoolifyClient {
     }
 
     if (!response.ok) {
-      throw this.normalizeErrorResponse(response);
+      const err = this.normalizeErrorResponse(response);
+      if (response.status === 429) (err as ProviderError & { retryAfterMs?: number }).retryAfterMs = retryDelayMs(response, 0);
+      throw err;
     }
 
     if (response.status === 204) return undefined as T;
